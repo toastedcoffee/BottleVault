@@ -6,7 +6,8 @@ import java.io.PrintStream
 
 /**
  * A one-off operator command run from the API image (see [runCli]). Implementations are
- * Spring beans in the CLI context, listed by name in [CLI_COMMANDS].
+ * beans of the CLI context only, imported by [CliConfiguration] and listed by name in
+ * [CLI_COMMANDS]. They are not `@Component`s, so the API's own context never holds them.
  */
 interface CliCommand {
     /**

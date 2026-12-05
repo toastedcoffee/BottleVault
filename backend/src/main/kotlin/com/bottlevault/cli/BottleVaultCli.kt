@@ -15,7 +15,7 @@ import kotlin.system.exitProcess
 
 /**
  * Every command this launcher knows, by the name an operator types. A new command is one
- * more entry here, a [CliCommand] bean, and its package in [CliConfiguration]'s scan.
+ * more entry here, and its classes in [CliConfiguration]'s `@Import`.
  */
 val CLI_COMMANDS: Map<String, KClass<out CliCommand>> = mapOf(
     "catalog-import" to CatalogImportCommand::class,

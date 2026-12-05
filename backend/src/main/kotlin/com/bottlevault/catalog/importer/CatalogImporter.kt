@@ -8,7 +8,6 @@ import com.bottlevault.common.text.CatalogLimits
 import com.bottlevault.common.text.NameNormalizer
 import com.bottlevault.product.Product
 import jakarta.persistence.EntityManager
-import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 
 /**
@@ -19,11 +18,14 @@ import org.springframework.transaction.annotation.Transactional
  * Every key comes from [NameNormalizer], the same as a brand or product created in the app,
  * whatever key the file's producer computed. Rows outside the catalog's bounds are dropped
  * and counted, not refused: see [CatalogImportCommand] for the file format.
+ *
+ * `@Transactional` sits on the class, not the method: the kotlin-spring plugin opens a class
+ * for proxying only when the class carries it (or `@Component`, which this one must not:
+ * see [com.bottlevault.cli.CliConfiguration]).
  */
-@Component
+@Transactional
 class CatalogImporter(private val entityManager: EntityManager) {
 
-    @Transactional
     fun import(brandRows: List<SeedRow>, productRows: List<SeedRow>): ImportReport {
         val report = ImportReport()
         val brandsByKey = entityManager.createQuery("SELECT b FROM Brand b", Brand::class.java)

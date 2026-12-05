@@ -4,27 +4,30 @@ package com.bottlevault.cli
 
 import com.bottlevault.brand.Brand
 import com.bottlevault.catalog.importer.CatalogImportCommand
+import com.bottlevault.catalog.importer.CatalogImporter
 import com.bottlevault.product.Product
-import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.flyway.autoconfigure.FlywayConfigurationCustomizer
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy
 import org.springframework.boot.persistence.autoconfigure.EntityScan
 import org.springframework.context.annotation.Bean
-import org.springframework.context.annotation.ComponentScan
+import org.springframework.context.annotation.Import
 
 /**
  * The Spring context of a CLI command: a database connection, JPA for the catalog entities,
  * and nothing else. It is not [com.bottlevault.BottleVaultApplication]'s context: no web
  * server, no security, no scheduled jobs, no outbound clients, and no JWT secret needed.
  *
- * Component scanning covers only this package and the commands' own packages, so a new
- * command adds its package here.
+ * Deliberately not a `@Configuration` or any other `@Component`, and the commands are
+ * imported rather than scanned: this class sits under `com.bottlevault`, which the API's
+ * `@SpringBootApplication` scans. Scanned, its validate-only strategy would stop the API
+ * from ever migrating, and its entity scan would hide every other entity from the API.
+ * `CliIsolationTest` holds that line. [runCli] registers this class directly, which is
+ * all the CLI context needs. A new command is added to [Import] here.
  */
-@SpringBootConfiguration
 @EnableAutoConfiguration
 @EntityScan(basePackageClasses = [Brand::class, Product::class])
-@ComponentScan(basePackageClasses = [CliConfiguration::class, CatalogImportCommand::class])
+@Import(CatalogImportCommand::class, CatalogImporter::class)
 class CliConfiguration {
 
     /**

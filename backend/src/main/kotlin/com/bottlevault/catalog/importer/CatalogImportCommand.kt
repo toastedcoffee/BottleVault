@@ -8,7 +8,6 @@ import com.bottlevault.cli.CliCommand
 import com.bottlevault.cli.EXIT_FAILURE
 import com.bottlevault.cli.EXIT_OK
 import com.bottlevault.cli.EXIT_USAGE
-import org.springframework.stereotype.Component
 import java.io.PrintStream
 import java.nio.file.Path
 
@@ -21,7 +20,6 @@ import java.nio.file.Path
  * line aborts with nothing written. The insert is one transaction, and inserts only absent
  * keys, so a second run inserts nothing.
  */
-@Component
 class CatalogImportCommand(private val importer: CatalogImporter) : CliCommand {
 
     override fun run(args: List<String>, out: PrintStream): Int {
