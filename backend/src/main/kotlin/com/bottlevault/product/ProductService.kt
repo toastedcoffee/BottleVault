@@ -2,10 +2,14 @@
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
 package com.bottlevault.product
 
-import com.bottlevault.brand.BrandRepository
+import com.bottlevault.barcode.BarcodeClaim
+import com.bottlevault.barcode.BarcodeClaimRepository
+import com.bottlevault.brand.BrandService
+import com.bottlevault.catalog.CatalogScope
 import com.bottlevault.common.exception.ResourceAlreadyExistsException
 import com.bottlevault.common.exception.ResourceNotFoundException
 import com.bottlevault.common.model.AlcoholType
+import com.bottlevault.common.model.CatalogStatus
 import com.bottlevault.common.text.CatalogLimits
 import com.bottlevault.common.text.NameMatcher
 import com.bottlevault.common.text.NameNormalizer
@@ -13,22 +17,34 @@ import com.bottlevault.product.dto.ProductCreateRequest
 import com.bottlevault.product.dto.ProductResponse
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 
+/**
+ * Every read takes the viewer and sees only the shared catalog plus the viewer's own
+ * private rows (design §3.5); a product outside that is absent, and by id a 404. A
+ * product list or suggestion for a brand the viewer cannot see is the same 404.
+ */
 @Service
 @Transactional(readOnly = true)
 class ProductService(
     private val productRepository: ProductRepository,
-    private val brandRepository: BrandRepository
+    private val brandService: BrandService,
+    private val claimRepository: BarcodeClaimRepository,
+    transactionManager: PlatformTransactionManager,
 ) {
+    private val tx = TransactionTemplate(transactionManager)
+
     /**
      * At most [CatalogLimits.LIST_MAX] products matching every filter given. Spec H5:
      * a list needs either a [brandId] (one brand's products, optionally narrowed by
      * a term) or a term of at least [CatalogLimits.MIN_LIST_TERM] normalized
      * characters. [type] narrows either but is not enough alone.
      */
-    fun getProducts(brandId: UUID?, type: AlcoholType?, search: String?): List<ProductResponse> {
+    fun getProducts(brandId: UUID?, type: AlcoholType?, search: String?, viewer: UUID): List<ProductResponse> {
         // A term that normalizes to nothing ("&", "...") counts as no term: LIKE '%%'
         // would match every row.
         val normalized = search?.let { NameNormalizer.normalize(it) }?.takeIf { it.isNotEmpty() }
@@ -36,50 +52,56 @@ class ProductService(
             require(normalized != null && normalized.length >= CatalogLimits.MIN_LIST_TERM) {
                 "Give a brandId or a search term of at least ${CatalogLimits.MIN_LIST_TERM} letters or digits"
             }
+        } else {
+            brandService.findVisible(brandId, viewer)
         }
-        return productRepository.findFiltered(brandId, type, normalized, CatalogLimits.LIST_MAX)
+        return productRepository.findFiltered(brandId, type, normalized, CatalogScope.visibleTo(viewer), CatalogLimits.LIST_MAX)
             .map { ProductResponse.from(it) }
     }
 
     /**
-     * "Did you mean": products of [brandId] whose name is near [name] but not the
-     * same name. Scored in memory over that brand's normalized names; no cache,
+     * "Did you mean": products of [brandId] that [viewer] may see whose name is near
+     * [name] but not the same name. Scored in memory over those names; no cache,
      * because the catalog review script changes rows behind the app's back.
      */
-    fun suggestProducts(brandId: UUID, name: String?): List<ProductResponse> {
+    fun suggestProducts(brandId: UUID, name: String?, viewer: UUID): List<ProductResponse> {
+        brandService.findVisible(brandId, viewer)
         val normalized = NameNormalizer.normalize(name.orEmpty())
         if (normalized.length < CatalogLimits.MIN_SUGGEST_TERM) return emptyList()
-        val candidates = productRepository.findNamesByBrandId(brandId)
+        val candidates = productRepository.findNamesByBrandId(brandId, CatalogScope.visibleTo(viewer))
             .map { NameMatcher.Candidate(it.id, it.normalizedName) }
         val ids = NameMatcher.rank(normalized, candidates, CatalogLimits.SUGGEST_MAX)
         if (ids.isEmpty()) return emptyList()
+        // The ids came from the visible set above, so this read needs no second filter.
         val byId = productRepository.findAllWithBrandByIdIn(ids).associateBy { it.id }
         return ids.mapNotNull { byId[it] }.map { ProductResponse.from(it) }
     }
 
-    fun getProductById(id: UUID): ProductResponse {
-        val product = productRepository.findById(id)
-            .orElseThrow { ResourceNotFoundException("Product not found") }
-        return ProductResponse.from(product)
-    }
+    fun getProductById(id: UUID, viewer: UUID): ProductResponse =
+        ProductResponse.from(
+            productRepository.findVisibleById(id, CatalogScope.visibleTo(viewer))
+                ?: throw ResourceNotFoundException("Product not found")
+        )
 
-    fun getProductByBarcode(barcode: String): ProductResponse? {
-        val product = productRepository.findByBarcode(barcode) ?: return null
-        return ProductResponse.from(product)
-    }
+    /** A product resolved by find-or-create, mapped while its transaction was open. */
+    private class Resolved(val id: UUID, val barcode: String?, val response: ProductResponse)
 
     /**
-     * Creating a product that normalizes onto an existing one (within the same
-     * brand) returns that one. From the user's point of view they got the
-     * product they asked for, and throwing here would surface an error for
-     * something that is not a failure.
+     * Find-or-create for [viewer] within one brand they can see (design §3.4): a shared
+     * product of that name first, then the viewer's own private one; otherwise a new
+     * PENDING product in the viewer's scope (always pending, so a product under a pending
+     * brand is pending too). A submitted barcode becomes the viewer's claim on the result
+     * and is never written to `products.barcode`.
+     *
+     * Not one transaction: each step runs in its own short one, so that losing a race on
+     * a unique constraint (which aborts the transaction on Postgres) can be resolved by a
+     * re-read in a fresh one. The barcode conflicts are checked before anything is
+     * inserted, so a refused barcode leaves no product behind.
      */
-    @Transactional
-    fun createProduct(request: ProductCreateRequest): ProductResponse {
-        val brand = brandRepository.findById(UUID.fromString(request.brandId))
-            .orElseThrow { ResourceNotFoundException("Brand not found") }
-        // Blank means "no barcode" on both paths. Stored as "" it would claim the
-        // globally unique column, and the next blank submission would fail as a 500.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun createProduct(request: ProductCreateRequest, viewer: UUID): ProductResponse {
+        val brandId = UUID.fromString(request.brandId)
+        // Blank means "no barcode", as on every path.
         val submittedBarcode = request.barcode?.takeIf { it.isNotBlank() }
 
         val normalized = NameNormalizer.normalize(request.name)
@@ -93,74 +115,85 @@ class ProductService(
             throw IllegalArgumentException("Product name must contain at least one letter or number")
         }
         CatalogLimits.requireNormalizedFits(normalized, "Product")
-        productRepository.findByBrandIdAndNormalizedName(brand.id!!, normalized)?.let { existing ->
-            // The find-or-create above can match a product that predates barcode
-            // scanning (or was created by hand) and so has no barcode yet. 32 of 34
-            // products in the production catalogue arrived via barcode scan, so
-            // discarding a submitted barcode here would mean that same bottle
-            // permanently misses local lookup and re-hits the external provider on
-            // every future scan. Only fill a gap - a product that already has a
-            // barcode keeps it; the submitted one is not a correction.
-            if (existing.barcode == null && submittedBarcode != null) {
-                // Product.barcode is globally unique, not scoped to this brand/product.
-                // If the submitted barcode already belongs to a different row, saving
-                // it here would violate that constraint. Surface it as a 409 - the
-                // same status the old pre-normalization duplicate-name path used -
-                // rather than swallowing the conflict (which would leave the scan
-                // silently unresolved) or letting the DataIntegrityViolationException
-                // bubble up as an unmapped 500.
-                rejectBarcodeHeldElsewhere(submittedBarcode)
-                existing.barcode = submittedBarcode
-                // The lookup above is not atomic with this save: two concurrent scans
-                // of the same barcode can both find nothing and both try to claim it.
-                // The database's unique constraint is what actually prevents the
-                // duplicate, but it surfaces as a DataIntegrityViolationException,
-                // which maps to 500. Translate it to the same 409 the check above
-                // produces, so the loser of the race gets the correct answer rather
-                // than an unmapped server error.
-                try {
-                    productRepository.saveAndFlush(existing)
-                } catch (e: DataIntegrityViolationException) {
-                    throw ResourceAlreadyExistsException(barcodeTaken(submittedBarcode))
-                }
-            }
-            return ProductResponse.from(existing)
-        }
 
-        // The same conflict on the new-product path: a barcode already on another
-        // product is a 409, not a unique-constraint 500.
-        submittedBarcode?.let { rejectBarcodeHeldElsewhere(it) }
-        val product = Product(
-            brand = brand,
-            displayName = NameNormalizer.displayName(request.name),
-            normalizedName = normalized,
-            barcode = submittedBarcode,
-            type = request.type,
-            subtype = request.subtype,
-            size = request.size,
-            abv = request.abv,
-            isUserCreated = true
-        )
-        // Neither check above is atomic with the insert. A concurrent create of the
-        // same name in this brand, or of the same barcode, is refused by a unique
-        // constraint; translate it to a 409 here (saveAndFlush, so it fires inside
-        // the try) rather than let it surface as an unmapped 500. Which constraint
-        // fired is not re-queried: after a failed flush the transaction is aborted.
-        val saved = try {
-            productRepository.saveAndFlush(product)
+        val existing = tx.execute {
+            brandService.findVisible(brandId, viewer)
+            findExisting(brandId, normalized, viewer)?.let(::resolved)
+        }
+        submittedBarcode?.let { rejectBarcodeConflict(it, existing, viewer) }
+
+        val product = existing ?: insert(request, brandId, normalized, viewer)
+        if (submittedBarcode != null && submittedBarcode != product.barcode) {
+            claim(submittedBarcode, product.id, viewer)
+        }
+        return product.response
+    }
+
+    private fun insert(request: ProductCreateRequest, brandId: UUID, normalized: String, viewer: UUID): Resolved =
+        try {
+            tx.execute {
+                val product = Product(
+                    brand = brandService.findVisible(brandId, viewer),
+                    displayName = NameNormalizer.displayName(request.name),
+                    normalizedName = normalized,
+                    type = request.type,
+                    subtype = request.subtype,
+                    size = request.size,
+                    abv = request.abv,
+                    isUserCreated = true,
+                    status = CatalogStatus.PENDING,
+                    ownerScope = viewer,
+                    createdBy = viewer,
+                )
+                resolved(productRepository.saveAndFlush(product))
+            }!!
         } catch (e: DataIntegrityViolationException) {
-            throw ResourceAlreadyExistsException(
-                "This product or its barcode was just added. Search for it and pick it."
-            )
+            // A concurrent create of the same name by the same user won; return its row.
+            tx.execute { findExisting(brandId, normalized, viewer)?.let(::resolved) }
+                ?: throw ResourceAlreadyExistsException("This product was just added. Search for it and pick it.")
         }
-        return ProductResponse.from(saved)
+
+    /**
+     * Refuses, before anything is written, a barcode that `products.barcode` already
+     * gives to a different product (shared, approved data), or that [viewer] already
+     * claims for a different product. Another user's claim is never consulted.
+     */
+    private fun rejectBarcodeConflict(barcode: String, target: Resolved?, viewer: UUID) {
+        tx.execute {
+            productRepository.findByBarcode(barcode)?.let {
+                if (it.id != target?.id) throw ResourceAlreadyExistsException(barcodeTaken(barcode))
+            }
+            claimRepository.findByBarcodeAndUserId(barcode, viewer)?.let {
+                if (it.productId != target?.id) throw ResourceAlreadyExistsException(alreadyClaimed(barcode))
+            }
+        }
     }
 
-    private fun rejectBarcodeHeldElsewhere(barcode: String) {
-        productRepository.findByBarcode(barcode)?.let {
-            throw ResourceAlreadyExistsException(barcodeTaken(barcode))
+    /** Files [barcode] as [viewer]'s claim on [productId]; repeating the same claim is a no-op. */
+    private fun claim(barcode: String, productId: UUID, viewer: UUID) {
+        val existing = tx.execute { claimRepository.findByBarcodeAndUserId(barcode, viewer) }
+        if (existing != null) {
+            if (existing.productId != productId) throw ResourceAlreadyExistsException(alreadyClaimed(barcode))
+            return
+        }
+        try {
+            tx.executeWithoutResult {
+                claimRepository.saveAndFlush(BarcodeClaim(barcode = barcode, productId = productId, userId = viewer))
+            }
+        } catch (e: DataIntegrityViolationException) {
+            // A concurrent claim of the same barcode by the same user won.
+            val winner = tx.execute { claimRepository.findByBarcodeAndUserId(barcode, viewer) }
+            if (winner?.productId != productId) throw ResourceAlreadyExistsException(alreadyClaimed(barcode))
         }
     }
+
+    private fun findExisting(brandId: UUID, normalized: String, viewer: UUID): Product? =
+        productRepository.findByBrandIdAndNormalizedNameAndOwnerScope(brandId, normalized, CatalogScope.SHARED)
+            ?: productRepository.findByBrandIdAndNormalizedNameAndOwnerScope(brandId, normalized, viewer)
+
+    private fun resolved(product: Product) = Resolved(product.id!!, product.barcode, ProductResponse.from(product))
 
     private fun barcodeTaken(barcode: String) = "Barcode $barcode is already registered to a different product"
+
+    private fun alreadyClaimed(barcode: String) = "You have already given barcode $barcode to a different product"
 }

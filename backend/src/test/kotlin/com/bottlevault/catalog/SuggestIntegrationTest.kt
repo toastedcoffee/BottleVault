@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
 package com.bottlevault.catalog
 
+import com.bottlevault.catalog.CatalogScope
+import com.bottlevault.common.model.CatalogStatus
 import com.bottlevault.brand.Brand
 import com.bottlevault.brand.BrandRepository
 import com.bottlevault.common.model.AlcoholType
@@ -122,11 +124,11 @@ class SuggestIntegrationTest : AbstractPostgresIntegrationTest() {
     // --- helpers ---------------------------------------------------------
 
     private fun brand(name: String): Brand =
-        brandRepository.save(Brand(displayName = name, normalizedName = NameNormalizer.normalize(name)))
+        brandRepository.save(Brand(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, displayName = name, normalizedName = NameNormalizer.normalize(name)))
 
     private fun product(brand: Brand, name: String): Product =
         productRepository.save(
-            Product(brand = brand, displayName = name, normalizedName = NameNormalizer.normalize(name), type = AlcoholType.BEER)
+            Product(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, brand = brand, displayName = name, normalizedName = NameNormalizer.normalize(name), type = AlcoholType.BEER)
         )
 
     private fun brandSuggestions(name: String?): List<String> =

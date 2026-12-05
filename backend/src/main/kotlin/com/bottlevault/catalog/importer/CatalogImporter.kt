@@ -3,7 +3,9 @@
 package com.bottlevault.catalog.importer
 
 import com.bottlevault.brand.Brand
+import com.bottlevault.catalog.CatalogScope
 import com.bottlevault.common.model.AlcoholType
+import com.bottlevault.common.model.CatalogStatus
 import com.bottlevault.common.text.CatalogLimits
 import com.bottlevault.common.text.NameNormalizer
 import com.bottlevault.product.Product
@@ -74,7 +76,13 @@ class CatalogImporter(private val entityManager: EntityManager) {
                 tally.alreadyPresent++
                 continue
             }
-            val brand = Brand(displayName = display, normalizedName = key, country = country)
+            val brand = Brand(
+                displayName = display,
+                normalizedName = key,
+                country = country,
+                status = CatalogStatus.APPROVED,
+                ownerScope = CatalogScope.SHARED,
+            )
             entityManager.persist(brand)
             brandsByKey[key] = brand
             tally.inserted++
@@ -148,6 +156,8 @@ class CatalogImporter(private val entityManager: EntityManager) {
                     type = type!!,
                     subtype = subtype,
                     isUserCreated = false,
+                    status = CatalogStatus.APPROVED,
+                    ownerScope = CatalogScope.SHARED,
                 ),
             )
             tally.inserted++

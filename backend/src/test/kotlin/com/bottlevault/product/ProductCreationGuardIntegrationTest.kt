@@ -2,17 +2,21 @@
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
 package com.bottlevault.product
 
+import com.bottlevault.auth.UserRepository
+import com.bottlevault.barcode.BarcodeClaimRepository
 import com.bottlevault.brand.Brand
+import com.bottlevault.catalog.CatalogScope
+import com.bottlevault.common.model.CatalogStatus
 import com.bottlevault.brand.BrandRepository
 import com.bottlevault.common.exception.ResourceAlreadyExistsException
 import com.bottlevault.common.model.AlcoholType
 import com.bottlevault.common.text.NameNormalizer
 import com.bottlevault.product.dto.ProductCreateRequest
 import com.bottlevault.support.AbstractPostgresIntegrationTest
+import com.bottlevault.support.newCatalogViewer
 import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.reset
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -35,8 +39,16 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
     @Autowired
     private lateinit var productService: ProductService
 
-    @MockitoSpyBean
+    @Autowired
     private lateinit var productRepository: ProductRepository
+
+    @MockitoSpyBean
+    private lateinit var claimRepository: BarcodeClaimRepository
+
+    @Autowired
+    private lateinit var userRepository: UserRepository
+
+    private lateinit var viewer: UUID
 
     @Autowired
     private lateinit var brandRepository: BrandRepository
@@ -55,11 +67,13 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
         val brandName = "Suntory-${UUID.randomUUID()}"
         val brand = brandRepository.save(
             Brand(
+                status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED,
                 displayName = brandName,
                 normalizedName = NameNormalizer.normalize(brandName),
             )
         )
         brandId = brand.id!!
+        viewer = userRepository.newCatalogViewer()
     }
 
     @Test
@@ -68,7 +82,7 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
 
         val ex = assertThrows(IllegalArgumentException::class.java) {
             productService.createProduct(
-                ProductCreateRequest(name = "???", brandId = brandId.toString(), type = AlcoholType.WHISKEY)
+                ProductCreateRequest(name = "???", brandId = brandId.toString(), type = AlcoholType.WHISKEY), viewer
             )
         }
 
@@ -83,7 +97,7 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
 
         val ex = assertThrows(IllegalArgumentException::class.java) {
             productService.createProduct(
-                ProductCreateRequest(name = "\u00A0", brandId = brandId.toString(), type = AlcoholType.WHISKEY)
+                ProductCreateRequest(name = "\u00A0", brandId = brandId.toString(), type = AlcoholType.WHISKEY), viewer
             )
         }
 
@@ -92,63 +106,37 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
     }
 
     @Test
-    fun `a barcode submitted on a collision is attached to the existing barcode-less product`() {
-        val existing = productRepository.save(
-            Product(
-                brand = brandRepository.findById(brandId).get(),
-                displayName = "Original",
-                normalizedName = "original",
-                barcode = null,
-                type = AlcoholType.WHISKEY
-            )
-        )
+    fun `a barcode submitted on a collision becomes the submitter's claim, not the product's barcode`() {
+        val existing = sharedProduct("Original", barcode = null)
 
-        val response = productService.createProduct(
-            ProductCreateRequest(
-                name = "Original",
-                brandId = brandId.toString(),
-                type = AlcoholType.WHISKEY,
-                barcode = "5011007003005"
-            )
-        )
+        val response = productService.createProduct(request("Original", barcode = "5011007003005"), viewer)
 
         assertEquals(existing.id.toString(), response.id, "should return the existing product, not create a new one")
-        assertEquals("5011007003005", response.barcode)
-
-        val reloaded = productRepository.findById(existing.id!!).get()
-        assertEquals(
-            "5011007003005",
-            reloaded.barcode,
-            "the barcode must actually be persisted, not just reflected in the response"
-        )
+        assertNull(response.barcode, "a claim is not the product's barcode")
+        assertNull(productRepository.findById(existing.id!!).get().barcode, "products.barcode is written only by approval")
+        assertEquals(existing.id, claimRepository.findByBarcodeAndUserId("5011007003005", viewer)!!.productId)
     }
 
     @Test
-    fun `an existing barcode on a collision is left untouched`() {
-        val existing = productRepository.save(
-            Product(
-                brand = brandRepository.findById(brandId).get(),
-                displayName = "Original",
-                normalizedName = "original",
-                barcode = "1111111111111",
-                type = AlcoholType.WHISKEY
-            )
-        )
+    fun `an existing barcode on a collision is left untouched and the submitted one is only a claim`() {
+        val existing = sharedProduct("Original", barcode = "1111111111111")
 
-        val response = productService.createProduct(
-            ProductCreateRequest(
-                name = "Original",
-                brandId = brandId.toString(),
-                type = AlcoholType.WHISKEY,
-                barcode = "2222222222222"
-            )
-        )
+        val response = productService.createProduct(request("Original", barcode = "2222222222222"), viewer)
 
         assertEquals(existing.id.toString(), response.id)
         assertEquals("1111111111111", response.barcode, "the pre-existing barcode must win, not the newly submitted one")
+        assertEquals("1111111111111", productRepository.findById(existing.id!!).get().barcode)
+        assertEquals(existing.id, claimRepository.findByBarcodeAndUserId("2222222222222", viewer)!!.productId)
+    }
 
-        val reloaded = productRepository.findById(existing.id!!).get()
-        assertEquals("1111111111111", reloaded.barcode)
+    @Test
+    fun `resubmitting a product's own approved barcode files no claim`() {
+        val existing = sharedProduct("Original", barcode = "1212121212121")
+
+        productService.createProduct(request("Original", barcode = "1212121212121"), viewer)
+
+        assertNull(claimRepository.findByBarcodeAndUserId("1212121212121", viewer))
+        assertEquals("1212121212121", productRepository.findById(existing.id!!).get().barcode)
     }
 
     @Test
@@ -162,10 +150,13 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
                 // displayName, which no code path can create.
                 displayName = otherBrandName,
                 normalizedName = NameNormalizer.normalize(otherBrandName),
+                status = CatalogStatus.APPROVED,
+                ownerScope = CatalogScope.SHARED,
             )
         )
         val elsewhere = productRepository.save(
             Product(
+                status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED,
                 brand = otherBrand,
                 displayName = "Elsewhere",
                 normalizedName = "elsewhere",
@@ -173,96 +164,63 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
                 type = AlcoholType.WHISKEY
             )
         )
-        val existing = productRepository.save(
-            Product(
-                brand = brandRepository.findById(brandId).get(),
-                displayName = "Original",
-                normalizedName = "original",
-                barcode = null,
-                type = AlcoholType.WHISKEY
-            )
-        )
+        val existing = sharedProduct("Original", barcode = null)
+        val before = productRepository.count()
 
         assertThrows(ResourceAlreadyExistsException::class.java) {
-            productService.createProduct(
-                ProductCreateRequest(
-                    name = "Original",
-                    brandId = brandId.toString(),
-                    type = AlcoholType.WHISKEY,
-                    barcode = "3333333333333"
-                )
-            )
+            productService.createProduct(request("Original", barcode = "3333333333333"), viewer)
+        }
+        // On the new-product path too, and nothing is created there either.
+        assertThrows(ResourceAlreadyExistsException::class.java) {
+            productService.createProduct(request("Newcomer", barcode = "3333333333333"), viewer)
         }
 
-        val reloadedExisting = productRepository.findById(existing.id!!).get()
-        assertNull(reloadedExisting.barcode, "the existing barcode-less product must not gain a barcode that belongs elsewhere")
-
-        val reloadedElsewhere = productRepository.findById(elsewhere.id!!).get()
-        assertEquals("3333333333333", reloadedElsewhere.barcode, "the other product's barcode must be unaffected")
-        assertNotNull(reloadedElsewhere.barcode)
+        assertEquals(before, productRepository.count())
+        assertNull(productRepository.findById(existing.id!!).get().barcode)
+        assertNull(claimRepository.findByBarcodeAndUserId("3333333333333", viewer), "no claim on a barcode held elsewhere")
+        assertEquals("3333333333333", productRepository.findById(elsewhere.id!!).get().barcode)
     }
 
     /**
-     * Covers the race the pre-check cannot close: findByBarcode and the save are not
-     * atomic, so a concurrent scan can claim the barcode in between. The database's
-     * unique constraint is what actually prevents the duplicate, and without the
-     * translation in createProduct it surfaces as a 500.
+     * Covers the race the pre-check cannot close: a concurrent request by the same user
+     * claims the barcode for a different product between this request's read and its
+     * insert. The (barcode, user_id) unique constraint is what stops the second claim,
+     * and the re-read after the violation finds the other product, so this is a 409.
      *
-     * Simulated deterministically rather than with threads: the spy makes
-     * findByBarcode report no conflict while the conflicting row genuinely exists,
-     * which is exactly the state a lost race leaves behind. Save is left real so the
-     * constraint fires for real.
-     *
-     * This is what proves `saveAndFlush` rather than `save` is load-bearing. A plain
-     * save on a managed entity can defer the flush to transaction commit, outside the
-     * try block, and the exception would escape untranslated. Every other test in this
-     * file passes either way.
+     * Simulated deterministically: the spy reports "no claim" for the two reads before
+     * the insert, while the conflicting claim genuinely exists; the re-read is real.
      */
     @Test
-    fun `losing the barcode race yields 409, not an unmapped 500`() {
-        val otherBrandName = "RaceBrand-${UUID.randomUUID()}"
-        val otherBrand = brandRepository.save(
-            Brand(
-                displayName = otherBrandName,
-                normalizedName = NameNormalizer.normalize(otherBrandName),
-            )
-        )
+    fun `losing a claim race to another of your own products yields 409, not an unmapped 500`() {
         val contended = "4444444444444"
-        productRepository.save(
-            Product(
-                brand = otherBrand,
-                displayName = "Winner",
-                normalizedName = "winner",
-                barcode = contended,
-                type = AlcoholType.WHISKEY
-            )
-        )
-        val existing = productRepository.save(
-            Product(
-                brand = brandRepository.findById(brandId).get(),
-                displayName = "Original",
-                normalizedName = "original",
-                barcode = null,
-                type = AlcoholType.WHISKEY
-            )
-        )
+        val winner = sharedProduct("Winner", barcode = null)
+        productService.createProduct(request("Winner", barcode = contended), viewer)
+        val loser = sharedProduct("Original", barcode = null)
 
-        // Report no conflict, as it would if the winner committed after this read.
-        doReturn(null).`when`(productRepository).findByBarcode(contended)
+        doReturn(null).doReturn(null).doCallRealMethod()
+            .`when`(claimRepository).findByBarcodeAndUserId(contended, viewer)
 
         assertThrows(ResourceAlreadyExistsException::class.java) {
-            productService.createProduct(
-                ProductCreateRequest(
-                    name = "Original",
-                    brandId = brandId.toString(),
-                    type = AlcoholType.WHISKEY,
-                    barcode = contended
-                )
-            )
+            productService.createProduct(request("Original", barcode = contended), viewer)
         }
 
-        reset(productRepository)
-        val reloaded = productRepository.findById(existing.id!!).get()
-        assertNull(reloaded.barcode, "the loser must not have taken a barcode that is already claimed")
+        reset(claimRepository)
+        assertEquals(winner.id, claimRepository.findByBarcodeAndUserId(contended, viewer)!!.productId)
+        assertNull(productRepository.findById(loser.id!!).get().barcode)
     }
+
+    private fun request(name: String, barcode: String?) =
+        ProductCreateRequest(name = name, brandId = brandId.toString(), type = AlcoholType.WHISKEY, barcode = barcode)
+
+    private fun sharedProduct(name: String, barcode: String?): Product =
+        productRepository.save(
+            Product(
+                status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED,
+                brand = brandRepository.findById(brandId).get(),
+                displayName = name,
+                normalizedName = NameNormalizer.normalize(name),
+                barcode = barcode,
+                type = AlcoholType.WHISKEY
+            )
+        )
 }
