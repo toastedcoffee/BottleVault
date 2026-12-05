@@ -744,8 +744,11 @@ roll back the snapshot with the image (§6), never the image alone.
 catalog of a few thousand rows that takes well under a minute.
 
 **3. Check** that every existing row came through as approved and shared. Each
-query must print a single row, `APPROVED | 00000000-0000-0000-0000-000000000000`,
-with the table's full count:
+query must print a row `APPROVED | 00000000-0000-0000-0000-000000000000` with
+the table's count from before the deploy. The API is already serving, so a
+brand or product a user has added since shows up as an extra `PENDING` row
+under that user's id: that is expected, not a failed migration. Any other
+status, or an `APPROVED` row under a user's id, is wrong.
 
 ```bash
 docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "SELECT status, owner_scope, COUNT(*) FROM brands GROUP BY 1, 2;"
