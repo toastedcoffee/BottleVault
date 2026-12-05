@@ -617,6 +617,100 @@ If it prints rows, decide which account to keep for each and remove the other
 with `scripts/delete-user.sh` before updating. This is a ⚠️ backup-first update
 (§4) like any other migration.
 
+---
+
+## 7e. Importing catalog seed files
+
+`catalog-import` adds brands and products to the shared catalog from
+`seed-brands.tsv` and `seed-products.tsv`. The file format is in
+[docs/catalog-import.md](docs/catalog-import.md). It needs no new image or
+migration. It runs as a one-off container from **the API image the stack is
+running**, next to the live stack, and exits when done. It starts no web
+server and opens no port. It needs no outbound network and gets none: it
+joins only the stack's `internal` network, which has no route off the host.
+
+It only ever *adds* rows, and only rows whose key is absent, so an existing
+brand or product is never changed. Even so, it writes to the live catalog:
+**take a snapshot first** (§4), so that a wrong file can be undone by rolling
+back.
+
+**1. Snapshot** (§4).
+
+**2. Put the two files on the host**, in a directory of their own, readable by
+the container's user (uid 568): for example
+`chmod 644 seed-*.tsv` and `chmod 755` on the directory. Nothing in the
+directory is written to.
+
+**3. Run the import.** Use the same image as the running API, so the code and
+the schema match. `IMG` is the running container's image ID, not its tag: a
+newer `:latest` that was pulled but not yet deployed is not picked up by
+mistake. The password is read from the running API container and
+passed by name, so it appears neither on the command line nor in your shell
+history:
+
+```bash
+SEED_DIR=/mnt/<pool>/bottlevault-seed        # the directory from step 2
+IMG=$(docker inspect --format '{{.Image}}' bottlevault-api)
+export DATABASE_PASSWORD="$(docker exec bottlevault-api printenv DATABASE_PASSWORD)"
+
+docker run --rm \
+  --network bottlevault_internal \
+  --read-only --tmpfs /tmp:size=64m \
+  --user 568:568 --cap-drop ALL --security-opt no-new-privileges:true \
+  --memory 1g --pids-limit 512 \
+  -v "$SEED_DIR":/seed:ro \
+  -e DATABASE_URL=jdbc:postgresql://postgres:5432/bottlevault \
+  -e DATABASE_USERNAME=bottlevault \
+  -e DATABASE_PASSWORD \
+  --entrypoint java \
+  "$IMG" \
+  -cp app.jar -Dloader.main=com.bottlevault.cli.BottleVaultCliKt \
+  org.springframework.boot.loader.launch.PropertiesLauncher \
+  catalog-import /seed
+
+unset DATABASE_PASSWORD
+```
+
+`bottlevault_internal` is the stack's `internal` network as Dockge names it for
+a stack called `bottlevault`. If yours has another name,
+`docker network ls | grep internal` shows it. `postgres` is the database
+service's name on that network.
+
+**4. Read the result.** The last lines are the summary:
+
+```
+brands: read N, inserted N, already present N, same key as an earlier row N, dropped N (reason N, ...)
+products: read N, inserted N, already present N, same key as an earlier row N, dropped N (reason N, ...)
+elapsed: N ms
+```
+
+- *inserted*: new rows.
+- *already present*: the catalog already had that key, so the existing row was
+  kept.
+- *same key as an earlier row*: two lines of one file normalize to the same key,
+  so only the first was used. Each one is listed above the summary as a
+  `collision:` line.
+- *dropped*: the row breaks a catalog limit. Each one is listed as a `dropped:`
+  line with its file, line number and reason. The reasons are in
+  [docs/catalog-import.md](docs/catalog-import.md#rows-that-are-dropped).
+
+Exit code `0` means the import committed. Any other code means nothing was
+written:
+
+| Exit | Meaning | What to do |
+|---|---|---|
+| 1 | A file is missing or malformed (the message names the file and line), or the database refused an insert and everything was rolled back, or the command could not start against the database (a `Could not start:` line: unreachable, wrong password, missing setting) | Fix the file or the setting, or read the database error, and run again |
+| 2 | Wrong arguments | Give exactly one directory |
+| 3 | The database is not at this image's migrations | Use the image the API is running (step 3's `IMG`), after the API has started and migrated |
+
+**Running it again is safe.** A second run with the same files inserts 0 rows
+and reports everything as already present. Use that to confirm a run: it
+should report `inserted 0` for both files.
+
+A user who adds a brand or product with the same key while the import runs makes
+the import fail with a unique-key error and roll back. Run it again. The row the
+user added is then kept as already present.
+
 ## 8. Future hardening (not yet built)
 
 - **Zero-downtime:** two `web` replicas or a blue/green swap behind the tunnel,

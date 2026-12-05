@@ -21,6 +21,14 @@ repositories {
     mavenCentral()
 }
 
+// The jar has two entry points: the API, and the one-off operator commands
+// (com.bottlevault.cli.BottleVaultCliKt, started through PropertiesLauncher, see
+// DEPLOY.md §7e). With two `main`s Boot cannot pick one by itself and bootJar fails,
+// so name the API's: it is what `java -jar app.jar` and the image's ENTRYPOINT run.
+springBoot {
+    mainClass = "com.bottlevault.BottleVaultApplicationKt"
+}
+
 dependencies {
     // Spring Boot
     implementation("org.springframework.boot:spring-boot-starter-webmvc")

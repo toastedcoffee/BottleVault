@@ -29,7 +29,7 @@ abstract class AbstractPostgresIntegrationTest {
 
     companion object {
         @JvmStatic
-        private val postgres: PostgreSQLContainer =
+        internal val postgres: PostgreSQLContainer =
             PostgreSQLContainer("postgres:16-alpine").apply { start() }
 
         @JvmStatic
