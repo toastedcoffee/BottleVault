@@ -9,7 +9,11 @@ import com.bottlevault.barcode.BarcodeProvider
 import com.bottlevault.barcode.providers.BarcodeLookupProvider
 import com.bottlevault.barcode.providers.OpenFoodFactsProvider
 import com.bottlevault.barcode.providers.UpcItemDbProvider
+import com.bottlevault.brand.Brand
 import com.bottlevault.brand.BrandRepository
+import com.bottlevault.common.model.AlcoholType
+import com.bottlevault.common.text.NameNormalizer
+import com.bottlevault.product.Product
 import com.bottlevault.common.model.CatalogStatus
 import com.bottlevault.product.ProductRepository
 import com.bottlevault.support.AbstractPostgresIntegrationTest
@@ -222,6 +226,55 @@ class CatalogVisibilityIntegrationTest : AbstractPostgresIntegrationTest() {
         assertEquals(ids.single(), claimRepository.findByBarcodeAndUserId(barcode, alice.id)!!.productId.toString())
     }
 
+    /**
+     * The state the seed import (or an approval) creates in production: one name held as a
+     * shared row, as the caller's private row and as another user's private row, for a brand
+     * and for a product. No endpoint may 500 on it (a single-row lookup matching two scopes),
+     * and the other user's rows never show.
+     */
+    @Test
+    fun `one name in the shared scope, your scope and another user's scope never 500s and never leaks`() {
+        val name = "Larkspur Fold ${nonce()}"
+        val productName = "Cinder Cask ${nonce()}"
+        val alicesBrand = createBrand(alice, name)["id"].asText()
+        val bobsBrand = createBrand(bob, name)["id"].asText()
+        val alicesProduct = createProduct(alice, sharedBrandId, productName)["id"].asText()
+        val bobsProduct = createProduct(bob, sharedBrandId, productName)["id"].asText()
+        val sharedBrand = brandRepository.save(
+            Brand(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, displayName = name, normalizedName = NameNormalizer.normalize(name))
+        ).id.toString()
+        val sharedProduct = productRepository.save(
+            Product(
+                status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED,
+                brand = brandRepository.findById(UUID.fromString(sharedBrandId)).orElseThrow(),
+                displayName = productName, normalizedName = NameNormalizer.normalize(productName), type = AlcoholType.WHISKEY,
+            )
+        ).id.toString()
+        val bobs = setOf(bobsBrand, bobsProduct)
+        fun ids(node: JsonNode) = (0 until node.size()).map { node[it]["id"].asText() }
+
+        val search = ids(json(get("/api/brands").param("search", name), alice))
+        assertTrue(search.containsAll(listOf(sharedBrand, alicesBrand)), "search: $search")
+        assertTrue(ids(json(get("/api/brands/suggest").param("name", "${name}x"), alice)).none { it in bobs })
+        for (id in listOf(sharedBrand, alicesBrand)) json(get("/api/brands/$id"), alice)
+        assertEquals(404, status(get("/api/brands/$bobsBrand"), alice))
+
+        // Creating the name again answers with the shared row, the one everybody can see.
+        assertEquals(sharedBrand, createBrand(alice, name)["id"].asText())
+        assertEquals(sharedProduct, createProduct(alice, sharedBrandId, productName)["id"].asText())
+
+        val listed = ids(json(get("/api/products").param("brandId", sharedBrandId).param("search", productName), alice))
+        assertTrue(listed.containsAll(listOf(sharedProduct, alicesProduct)) && listed.none { it in bobs }, "list: $listed")
+        assertTrue(ids(json(get("/api/products/suggest").param("brandId", sharedBrandId).param("name", "${productName}x"), alice)).none { it in bobs })
+        for (brandId in listOf(sharedBrand, alicesBrand)) json(get("/api/products").param("brandId", brandId), alice)
+        for (id in listOf(sharedProduct, alicesProduct)) json(get("/api/products/$id"), alice)
+        assertEquals(404, status(get("/api/products/$bobsProduct"), alice))
+
+        assertEquals(201, bottle(alice, sharedProduct))
+        assertEquals(201, bottle(alice, alicesProduct))
+        assertEquals(404, bottle(alice, bobsProduct))
+    }
+
     // ---- helpers ----
 
     private fun <T> concurrently(n: Int, task: () -> T): List<T> {
@@ -265,6 +318,9 @@ class CatalogVisibilityIntegrationTest : AbstractPostgresIntegrationTest() {
         assertEquals(200, response.status, response.contentAsString)
         return objectMapper.readTree(response.contentAsString)
     }
+
+    private fun status(request: org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder, user: User): Int =
+        mockMvc.perform(request.header("Authorization", "Bearer ${user.token}")).andReturn().response.status
 
     private fun brandRequest(user: User, name: String) =
         post("/api/brands").header("Authorization", "Bearer ${user.token}")

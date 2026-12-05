@@ -546,13 +546,17 @@ spaces.
 Worked example — adding "Suntory" as an alias of the brand `Hibiki`:
 
 ```bash
-docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "UPDATE brands SET aliases = 'Suntory', normalized_aliases = 'suntory' WHERE normalized_name = 'hibiki';"
+docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "UPDATE brands SET aliases = 'Suntory', normalized_aliases = 'suntory' WHERE normalized_name = 'hibiki' AND owner_scope = '00000000-0000-0000-0000-000000000000';"
 ```
+
+The `owner_scope` condition keeps the change on the shared catalog's row. Since
+V14 (§7f) users can hold private rows of the same name, and an alias set there
+would edit a row you never meant to touch.
 
 Confirm it landed on the row you meant:
 
 ```bash
-docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "SELECT display_name, aliases, normalized_aliases FROM brands WHERE normalized_name = 'hibiki';"
+docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "SELECT display_name, aliases, normalized_aliases FROM brands WHERE normalized_name = 'hibiki' AND owner_scope = '00000000-0000-0000-0000-000000000000';"
 ```
 
 ---
@@ -729,9 +733,10 @@ columns and table for this:
 - A new table, `barcode_claims`.
 
 This is a **🛑 backup-required, Class B** update. It drops and rebuilds
-constraints and a column, and the previous image cannot add a brand or product
-against the new schema: if you roll back, roll back the snapshot with the image
-(§6), never the image alone.
+constraints and a column. The previous image cannot add a brand or product
+against the new schema, and, worse, its reads have no scope filter, so it would
+show every user's pending brands and products to everyone. If you roll back,
+roll back the snapshot with the image (§6), never the image alone.
 
 **1. Snapshot** (§4).
 
