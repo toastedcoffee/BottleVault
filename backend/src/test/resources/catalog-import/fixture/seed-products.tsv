@@ -1,0 +1,14 @@
+brand_display_name	product_display_name	type	subtype	approval_count	most_recent_approval
+Example Ridge Cellars	Hilltop Reserve Red	WINE_RED	Red Wine	2	2026-01-15
+Example Ridge Cellars	Hilltop Reserve White	WINE_WHITE		1	2026-01-16
+Example Ridge Cellars	Hilltop  Reserve Red.	WINE_RED	Red Wine	1	2026-01-17
+Sample Creek Brewing	Fictional Pale Ale	IPA		1	2026-02-15
+Sample Creek Brewing	Mock Lager	SPRITZ		1	2026-02-16
+Sample Creek Brewing	Imaginary Stout	STOUT	Invented Style Invented Style Invented Style Invented Style Invented Style Invented Style Invented Style	1	2026-02-17
+Côte Imaginaire	Cuvée Inventée	WINE		1	2026-03-15
+Cote Imaginaire	Cuvée Inventée Rosé	WINE_ROSE		1	2026-03-16
+Placeholder Hollow Distillery	???	GIN		1	2026-04-15
+Testbed Meadery	Honey Draft	MEAD		1	2026-07-15
+Nonexistent Brand Example	Ghost Cider	CIDER		1	2026-08-15
+Placeholder Hollow Distillery	Practice Gin	GIN	London Dry	3	2026-04-16
+Placeholder Hollow Distillery	Overlong Practice Product Name Overlong Practice Product Name Overlong Practice Product Name Overlong Practice Product Name Overlong Practice Product Name Overlong Practice Product Name Overlong Practice Product Name Overlong Practice Product Name Overlong Practice Product Name	GIN		1	2026-04-17
