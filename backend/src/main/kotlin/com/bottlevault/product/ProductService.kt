@@ -5,6 +5,7 @@ package com.bottlevault.product
 import com.bottlevault.barcode.BarcodeClaim
 import com.bottlevault.barcode.BarcodeClaimRepository
 import com.bottlevault.brand.BrandService
+import com.bottlevault.catalog.CatalogBudgets
 import com.bottlevault.catalog.CatalogScope
 import com.bottlevault.common.exception.ResourceAlreadyExistsException
 import com.bottlevault.common.exception.ResourceNotFoundException
@@ -34,6 +35,7 @@ class ProductService(
     private val productRepository: ProductRepository,
     private val brandService: BrandService,
     private val claimRepository: BarcodeClaimRepository,
+    private val budgets: CatalogBudgets,
     transactionManager: PlatformTransactionManager,
 ) {
     private val tx = TransactionTemplate(transactionManager)
@@ -65,6 +67,8 @@ class ProductService(
      * because the catalog review script changes rows behind the app's back.
      */
     fun suggestProducts(brandId: UUID, name: String?, viewer: UUID): List<ProductResponse> {
+        // The same hourly budget as brand suggestions, charged on every call (H4).
+        budgets.chargeSuggest(viewer)
         brandService.findVisible(brandId, viewer)
         val normalized = NameNormalizer.normalize(name.orEmpty())
         if (normalized.length < CatalogLimits.MIN_SUGGEST_TERM) return emptyList()
@@ -122,7 +126,13 @@ class ProductService(
         }
         val target = submittedBarcode?.let { checkBarcode(it, existing, brandId, normalized, viewer) } ?: existing
 
-        val product = target ?: insert(request, brandId, normalized, viewer)
+        val product = target ?: run {
+            // Only a new row is charged (H4). A new product with a barcode also files a new
+            // claim, so a spent claim budget refuses it here, before the product is written.
+            if (submittedBarcode != null) budgets.requireClaimHeadroom(viewer)
+            budgets.chargeCreate(viewer)
+            insert(request, brandId, normalized, viewer)
+        }
         if (submittedBarcode != null && submittedBarcode != product.barcode) {
             claim(submittedBarcode, product.id, viewer)
         }
@@ -183,6 +193,8 @@ class ProductService(
             if (existing.productId != productId) throw ResourceAlreadyExistsException(alreadyClaimed(barcode))
             return
         }
+        // Only a new claim is charged; repeating one already held returned above (H4).
+        budgets.chargeClaim(viewer)
         try {
             tx.executeWithoutResult {
                 claimRepository.saveAndFlush(BarcodeClaim(barcode = barcode, productId = productId, userId = viewer))

@@ -47,6 +47,9 @@ app:
     user:
       uploads-per-hour: 100000
       barcode-lookups-per-day: 100000
+      catalog-creates-per-day: 100000
+      barcode-claims-per-day: 100000
+      catalog-suggests-per-hour: 100000
     provider:
       upcitemdb-per-day: 100000
       openfoodfacts-per-day: 100000

@@ -97,6 +97,12 @@ app:
       uploads-per-hour: 60
       # Only lookups that reach an external provider count; local and cached hits are free.
       barcode-lookups-per-day: 30
+      # Catalog moderation (H4). New brands and products together; picking an existing one is free.
+      catalog-creates-per-day: 30
+      # New barcode claims; repeating a claim already held is free.
+      barcode-claims-per-day: 60
+      # "Did you mean" calls, brand and product suggest together; every call counts.
+      catalog-suggests-per-hour: 120
     # For the whole instance: providers' free tiers are per IP, shared by every user.
     provider:
       # UPCitemdb's free tier allows about 100 lookups a day for the whole IP.
