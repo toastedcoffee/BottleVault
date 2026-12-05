@@ -22,6 +22,8 @@ export interface ProductResponse {
   imageUrl: string | null;
   isUserCreated: boolean;
   brand: BrandResponse;
+  /** As BrandResponse.pending: not yet approved, so only its creator can see it. */
+  pending: boolean;
 }
 
 export interface ProductCreateRequest {

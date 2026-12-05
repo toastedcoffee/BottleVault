@@ -122,3 +122,35 @@ describe('BrandPicker "did you mean"', () => {
     expect(await screen.findByRole('button', { name: 'Create new brand "Jamesen"' })).toBeInTheDocument();
   });
 });
+
+describe('BrandPicker pending marker', () => {
+  const mine = { ...brand('br-9', 'My Own Distillery'), pending: true };
+  const marker = 'Only visible to you until reviewed';
+
+  it('marks a pending brand in the results, and not a shared one', async () => {
+    vi.mocked(brandsApi.search).mockResolvedValue([mine, jameson]);
+    renderPicker();
+    type('di');
+    const own = await screen.findByRole('button', { name: /My Own Distillery/ });
+    expect(own).toHaveTextContent(marker);
+    expect(screen.getByRole('button', { name: 'Jameson' })).not.toHaveTextContent(marker);
+    expect(screen.getAllByText(marker)).toHaveLength(1);
+  });
+
+  it('marks a selected pending brand', async () => {
+    vi.mocked(brandsApi.getById).mockResolvedValue(mine);
+    renderPicker('br-9');
+    expect(await screen.findByText(marker)).toBeInTheDocument();
+  });
+
+  it('marks a pending near match in "did you mean"', async () => {
+    vi.mocked(brandsApi.search).mockResolvedValue([]);
+    vi.mocked(brandsApi.suggest).mockResolvedValue([mine, jameson]);
+    renderPicker();
+    type('My Own Distilery');
+    fireEvent.click(await screen.findByRole('button', { name: /create new brand/i }));
+    const group = await screen.findByRole('group', { name: 'Did you mean' });
+    expect(group).toHaveTextContent(marker);
+    expect(screen.getAllByText(marker)).toHaveLength(1);
+  });
+});

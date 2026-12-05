@@ -31,15 +31,20 @@ const ALCOHOL_TYPES: AlcoholType[] = [
 ];
 
 /**
- * The barcode lookup budget is per day, so for a 429 the server's own sentence
- * ("... try again tomorrow") reads better than a countdown in minutes.
+ * The barcode lookup budget and the catalog budgets are per day, so for a 429 the
+ * server's own sentence ("... try again tomorrow") reads better than a countdown in
+ * minutes (a day's Retry-After would read "1440 minutes").
  */
-function describeLookupError(err: unknown): string {
+function describeError(err: unknown, fallback: string): string {
   if (axios.isAxiosError(err) && err.response?.status === 429) {
     const message = (err.response.data as { message?: unknown } | undefined)?.message;
     if (typeof message === 'string' && message) return message;
   }
-  return describeApiError(err, 'Barcode lookup failed. You can fill in the product details manually.');
+  return describeApiError(err, fallback);
+}
+
+function describeLookupError(err: unknown): string {
+  return describeError(err, 'Barcode lookup failed. You can fill in the product details manually.');
 }
 
 export default function AddBottlePage() {
@@ -212,7 +217,7 @@ export default function AddBottlePage() {
 
       navigate('/inventory');
     } catch (err: unknown) {
-      setError(describeApiError(err, 'Failed to add bottle'));
+      setError(describeError(err, 'Failed to add bottle'));
     }
   };
 

@@ -4,6 +4,7 @@ package com.bottlevault.brand
 
 import com.bottlevault.brand.dto.BrandCreateRequest
 import com.bottlevault.brand.dto.BrandResponse
+import com.bottlevault.catalog.CatalogBudgets
 import com.bottlevault.catalog.CatalogScope
 import com.bottlevault.common.exception.ResourceAlreadyExistsException
 import com.bottlevault.common.exception.ResourceNotFoundException
@@ -28,6 +29,7 @@ import java.util.UUID
 @Transactional(readOnly = true)
 class BrandService(
     private val brandRepository: BrandRepository,
+    private val budgets: CatalogBudgets,
     transactionManager: PlatformTransactionManager,
 ) {
     private val tx = TransactionTemplate(transactionManager)
@@ -59,9 +61,12 @@ class BrandService(
     /**
      * "Did you mean": brands [viewer] may see whose name is near [name] but not the
      * same name. Scored in memory over those brands' normalized names. No cache,
-     * because the catalog review script changes rows behind the app's back.
+     * because the catalog review script changes rows behind the app's back. Every
+     * call spends one unit of the viewer's hourly suggest budget (H4), even a term
+     * too short to score.
      */
     fun suggestBrands(name: String?, viewer: UUID): List<BrandResponse> {
+        budgets.chargeSuggest(viewer)
         val normalized = NameNormalizer.normalize(name.orEmpty())
         if (normalized.length < CatalogLimits.MIN_SUGGEST_TERM) return emptyList()
         val candidates = brandRepository.findAllNames(CatalogScope.visibleTo(viewer))
@@ -97,6 +102,8 @@ class BrandService(
         CatalogLimits.requireNormalizedFits(normalized, "Brand")
         tx.execute { findExisting(normalized, viewer)?.let(BrandResponse::from) }?.let { return it }
 
+        // Only a new row is charged: picking an existing one costs nothing (H4).
+        budgets.chargeCreate(viewer)
         val brand = Brand(
             displayName = NameNormalizer.displayName(request.name),
             normalizedName = normalized,

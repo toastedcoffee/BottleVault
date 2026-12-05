@@ -5,6 +5,8 @@ export interface BrandResponse {
   displayName: string;
   country: string | null;
   website: string | null;
+  /** Not yet approved, so only its creator (the caller) can see it. A rejected row is flagged the same way. */
+  pending: boolean;
 }
 
 export interface BrandCreateRequest {
