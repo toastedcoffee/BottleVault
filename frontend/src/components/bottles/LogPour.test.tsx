@@ -35,7 +35,8 @@ function makeBottle(overrides: Partial<BottleResponse> = {}): BottleResponse {
       description: null,
       imageUrl: null,
       isUserCreated: false,
-      brand: { id: 'br1', displayName: 'Test Brand', country: null, website: null },
+      pending: false,
+      brand: { id: 'br1', displayName: 'Test Brand', country: null, website: null, pending: false },
     },
     ...overrides,
   };

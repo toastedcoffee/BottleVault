@@ -4,6 +4,7 @@ package com.bottlevault.product.dto
 
 import com.bottlevault.brand.dto.BrandResponse
 import com.bottlevault.common.model.AlcoholType
+import com.bottlevault.common.model.CatalogStatus
 import com.bottlevault.product.Product
 import jakarta.validation.constraints.DecimalMax
 import jakarta.validation.constraints.DecimalMin
@@ -24,7 +25,9 @@ data class ProductResponse(
     val description: String?,
     val imageUrl: String?,
     val isUserCreated: Boolean,
-    val brand: BrandResponse
+    val brand: BrandResponse,
+    /** As [BrandResponse.pending]: not yet approved, so visible only to its creator. */
+    val pending: Boolean,
 ) {
     companion object {
         fun from(product: Product) = ProductResponse(
@@ -38,7 +41,8 @@ data class ProductResponse(
             description = product.description,
             imageUrl = product.imageUrl,
             isUserCreated = product.isUserCreated,
-            brand = BrandResponse.from(product.brand)
+            brand = BrandResponse.from(product.brand),
+            pending = product.status != CatalogStatus.APPROVED,
         )
     }
 }

@@ -18,12 +18,12 @@ export function renderWithQueries(ui: ReactElement) {
 }
 
 export function brand(id: string, displayName: string): BrandResponse {
-  return { id, displayName, country: null, website: null };
+  return { id, displayName, country: null, website: null, pending: false };
 }
 
 export function product(id: string, displayName: string, b: BrandResponse, size: string | null = null): ProductResponse {
   return {
     id, displayName, barcode: null, type: 'WHISKEY', subtype: null, size, abv: null,
-    description: null, imageUrl: null, isUserCreated: false, brand: b,
+    description: null, imageUrl: null, isUserCreated: false, brand: b, pending: false,
   };
 }

@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
@@ -55,6 +56,7 @@ class CatalogVisibilityIntegrationTest : AbstractPostgresIntegrationTest() {
     @Autowired lateinit var brandRepository: BrandRepository
     @Autowired lateinit var productRepository: ProductRepository
     @Autowired lateinit var claimRepository: BarcodeClaimRepository
+    @Autowired lateinit var jdbc: JdbcTemplate
 
     @MockitoBean lateinit var upcItemDb: UpcItemDbProvider
     @MockitoBean lateinit var barcodeLookup: BarcodeLookupProvider
@@ -87,6 +89,21 @@ class CatalogVisibilityIntegrationTest : AbstractPostgresIntegrationTest() {
         assertEquals(alice.id, row.ownerScope)
         assertEquals(alice.id, row.createdBy)
         assertEquals(name, created["displayName"].asText())
+    }
+
+    @Test
+    fun `pending marks the caller's own rows, a rejected one included, and never a shared row`() {
+        val brand = createBrand(alice, "Marked ${nonce()}")
+        assertEquals(true, brand["pending"]?.asBoolean())
+        val product = createProduct(alice, sharedBrandId, "Marked Product ${nonce()}")
+        assertEquals(true, product["pending"]?.asBoolean())
+        assertEquals(false, product["brand"]["pending"]?.asBoolean())
+        assertEquals(false, json(get("/api/brands/$sharedBrandId"), alice)["pending"]?.asBoolean())
+
+        // A rejected row stays private to its creator and keeps the same marker (design §3.6).
+        val brandId = brand["id"].asText()
+        jdbc.update("UPDATE brands SET status = 'REJECTED' WHERE id = ?", UUID.fromString(brandId))
+        assertEquals(true, json(get("/api/brands/$brandId"), alice)["pending"]?.asBoolean())
     }
 
     @Test

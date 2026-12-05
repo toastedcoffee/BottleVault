@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
 import { useEffect, useRef } from 'react';
+import PendingMarker from './PendingMarker';
 
 interface DidYouMeanProps<T> {
   /** What the user typed (or a scan supplied), shown back in the "No, create" button. */
@@ -15,6 +16,8 @@ interface DidYouMeanProps<T> {
   onCreate: () => void;
   /** An optional first line, e.g. where the name came from. */
   intro?: string;
+  /** True for a row only the caller can see yet; it gets the pending marker. */
+  isPending?: (item: T) => boolean;
 }
 
 /**
@@ -23,7 +26,7 @@ interface DidYouMeanProps<T> {
  * at once, and "No, create" is always one click away.
  */
 export default function DidYouMean<T>({
-  typed, loading, suggestions, describe, keyOf, onPick, onCreate, intro,
+  typed, loading, suggestions, describe, keyOf, onPick, onCreate, intro, isPending,
 }: DidYouMeanProps<T>) {
   // Stepping aside calls onCreate exactly once, however often the parent re-renders.
   const steppedAside = useRef(false);
@@ -53,6 +56,7 @@ export default function DidYouMean<T>({
               className="w-full text-left px-3 py-1.5 rounded-md text-sm text-text-hi bg-surface border border-border hover:bg-surface-2"
             >
               {describe(item)}
+              {isPending?.(item) && <PendingMarker />}
             </button>
           </li>
         ))}

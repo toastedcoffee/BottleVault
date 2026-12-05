@@ -20,6 +20,7 @@ interface ProductPickerProps {
 }
 
 const keyOf = (p: ProductResponse) => p.id;
+const isPending = (p: ProductResponse) => p.pending;
 
 /**
  * Search-as-you-type picker for one brand's products. With no term it lists the
@@ -68,6 +69,7 @@ export default function ProductPicker({ id = 'product-picker', brandId, value, o
       onClearSelection={() => { setPicked(null); onChange(null); }}
       describe={describeProduct}
       keyOf={keyOf}
+      isPending={isPending}
       onPick={pick}
       results={settled ? search.data : undefined}
       searching={!settled || search.isFetching}
@@ -83,6 +85,7 @@ export default function ProductPicker({ id = 'product-picker', brandId, value, o
             suggestions={suggestions.data ?? []}
             describe={describeProduct}
             keyOf={keyOf}
+            isPending={isPending}
             onPick={pick}
             onCreate={create}
           />

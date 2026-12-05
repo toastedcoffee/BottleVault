@@ -3,6 +3,7 @@
 package com.bottlevault.brand.dto
 
 import com.bottlevault.brand.Brand
+import com.bottlevault.common.model.CatalogStatus
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 
@@ -10,14 +11,20 @@ data class BrandResponse(
     val id: String,
     val displayName: String,
     val country: String?,
-    val website: String?
+    val website: String?,
+    /**
+     * Not yet approved, so visible only to the caller, its creator (design §3.6). A
+     * rejected row stays private to its creator and is flagged the same way.
+     */
+    val pending: Boolean,
 ) {
     companion object {
         fun from(brand: Brand) = BrandResponse(
             id = brand.id.toString(),
             displayName = brand.displayName,
             country = brand.country,
-            website = brand.website
+            website = brand.website,
+            pending = brand.status != CatalogStatus.APPROVED,
         )
     }
 }

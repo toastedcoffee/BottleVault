@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
 import type { ReactNode } from 'react';
 import { Plus } from 'lucide-react';
+import PendingMarker from './PendingMarker';
 
 export const PICKER_INPUT_CLASS =
   'w-full px-3 py-2 bg-surface border border-border rounded-md text-sm text-text-hi placeholder:text-text-low focus:outline-none focus:ring-2 focus:ring-primary-bright focus:border-primary-bright';
@@ -31,6 +32,8 @@ interface SearchPickerProps<T> {
   onCreateClick: () => void;
   /** The "did you mean" step, which replaces the results while it is open. */
   didYouMean: ReactNode;
+  /** True for a row only the caller can see yet; it gets the pending marker. */
+  isPending?: (item: T) => boolean;
 }
 
 /**
@@ -42,6 +45,7 @@ export default function SearchPicker<T>(props: SearchPickerProps<T>) {
   const {
     inputId, label, placeholder, term, onTermChange, selected, selectedLoading, onClearSelection,
     describe, keyOf, onPick, results, searching, searchFailed, hint, createLabel, onCreateClick, didYouMean,
+    isPending,
   } = props;
 
   if (selected || selectedLoading) {
@@ -49,7 +53,10 @@ export default function SearchPicker<T>(props: SearchPickerProps<T>) {
       <div>
         <span className="block text-sm font-medium text-text-mid mb-1">{label}</span>
         <div className="flex items-center justify-between gap-2 px-3 py-2 bg-surface border border-border rounded-md">
-          <span className="text-sm text-text-hi">{selected ? describe(selected) : 'Loading...'}</span>
+          <span className="text-sm text-text-hi">
+            {selected ? describe(selected) : 'Loading...'}
+            {selected && isPending?.(selected) && <PendingMarker />}
+          </span>
           <button
             type="button"
             onClick={onClearSelection}
@@ -90,6 +97,7 @@ export default function SearchPicker<T>(props: SearchPickerProps<T>) {
                     className="w-full text-left px-3 py-2 text-sm text-text-hi hover:bg-surface-2"
                   >
                     {describe(item)}
+                    {isPending?.(item) && <PendingMarker />}
                   </button>
                 </li>
               ))}

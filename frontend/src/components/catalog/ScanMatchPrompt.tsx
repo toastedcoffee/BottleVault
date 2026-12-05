@@ -59,6 +59,7 @@ export default function ScanMatchPrompt({ brandName, productName, brandId, onUse
         suggestions={candidates}
         describe={(b) => b.displayName}
         keyOf={(b) => b.id}
+        isPending={(b) => b.pending}
         onPick={(b) => { setBrandDone(true); onUseBrand(b); }}
         onCreate={() => setBrandDone(true)}
       />
@@ -75,6 +76,7 @@ export default function ScanMatchPrompt({ brandName, productName, brandId, onUse
         suggestions={productNear.data ?? []}
         describe={describeProduct}
         keyOf={(p) => p.id}
+        isPending={(p) => p.pending}
         onPick={(p) => { setProductDone(true); onUseProduct(p); }}
         onCreate={() => setProductDone(true)}
       />

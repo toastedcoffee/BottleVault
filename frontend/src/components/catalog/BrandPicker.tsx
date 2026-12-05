@@ -19,6 +19,7 @@ interface BrandPickerProps {
 
 const describe = (b: BrandResponse) => b.displayName;
 const keyOf = (b: BrandResponse) => b.id;
+const isPending = (b: BrandResponse) => b.pending;
 
 /** Search-as-you-type brand picker: debounced search, "Create new" beside the results, then "did you mean". */
 export default function BrandPicker({ id = 'brand-picker', value, onChange, onCreateNew }: BrandPickerProps) {
@@ -66,6 +67,7 @@ export default function BrandPicker({ id = 'brand-picker', value, onChange, onCr
       onClearSelection={() => { setPicked(null); onChange(null); }}
       describe={describe}
       keyOf={keyOf}
+      isPending={isPending}
       onPick={pick}
       results={settled && searchable ? search.data : undefined}
       searching={term.trim() !== '' && isSearchable(term.trim()) && (!settled || search.isFetching)}
@@ -81,6 +83,7 @@ export default function BrandPicker({ id = 'brand-picker', value, onChange, onCr
             suggestions={suggestions.data ?? []}
             describe={describe}
             keyOf={keyOf}
+            isPending={isPending}
             onPick={pick}
             onCreate={create}
           />

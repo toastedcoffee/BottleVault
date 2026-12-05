@@ -70,3 +70,14 @@ describe('ProductPicker', () => {
     await waitFor(() => expect(onCreateNew).not.toHaveBeenCalled());
   });
 });
+
+describe('ProductPicker pending marker', () => {
+  it('marks a pending product in the results, and not a shared one', async () => {
+    const mine = { ...product('p-9', 'My Barrel Pick', acme), pending: true };
+    vi.mocked(productsApi.list).mockResolvedValue([mine, smallBatch]);
+    renderPicker();
+    const own = await screen.findByRole('button', { name: /My Barrel Pick/ });
+    expect(own).toHaveTextContent('Only visible to you until reviewed');
+    expect(screen.getByRole('button', { name: 'Small Batch (750ml)' })).not.toHaveTextContent('Only visible to you until reviewed');
+  });
+});
