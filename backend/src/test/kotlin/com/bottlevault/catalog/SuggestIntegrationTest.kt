@@ -116,9 +116,10 @@ class SuggestIntegrationTest : AbstractPostgresIntegrationTest() {
     }
 
     @Test
-    fun `product suggestions need a brandId and an unknown brand suggests nothing`() {
+    fun `product suggestions need a brandId and an unknown brand is a 404`() {
         assertEquals(400, call("/api/products/suggest", "name" to "anything").status)
-        assertEquals("[]", call("/api/products/suggest", "brandId" to UUID.randomUUID().toString(), "name" to "anything").contentAsString)
+        // The same answer as for a brand the caller may not see (CrossUserAccessTest).
+        assertEquals(404, call("/api/products/suggest", "brandId" to UUID.randomUUID().toString(), "name" to "anything").status)
     }
 
     // --- helpers ---------------------------------------------------------

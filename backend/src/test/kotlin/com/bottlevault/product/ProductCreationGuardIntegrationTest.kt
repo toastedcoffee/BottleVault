@@ -188,7 +188,7 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
      * and the re-read after the violation finds the other product, so this is a 409.
      *
      * Simulated deterministically: the spy reports "no claim" for the two reads before
-     * the insert, while the conflicting claim genuinely exists; the re-read is real.
+     * the insert, while the conflicting claim genuinely exists; the re-read returns it.
      */
     @Test
     fun `losing a claim race to another of your own products yields 409, not an unmapped 500`() {
@@ -197,7 +197,10 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
         productService.createProduct(request("Winner", barcode = contended), viewer)
         val loser = sharedProduct("Original", barcode = null)
 
-        doReturn(null).doReturn(null).doCallRealMethod()
+        // The repository is a Spring Data proxy, so there is no real method for the spy
+        // to call: read the genuine claim first and hand it back on the re-read.
+        val realClaim = claimRepository.findByBarcodeAndUserId(contended, viewer)!!
+        doReturn(null).doReturn(null).doReturn(realClaim)
             .`when`(claimRepository).findByBarcodeAndUserId(contended, viewer)
 
         assertThrows(ResourceAlreadyExistsException::class.java) {
