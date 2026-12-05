@@ -4,6 +4,7 @@ package com.bottlevault.bottle
 
 import com.bottlevault.auth.UserRepository
 import com.bottlevault.bottle.dto.*
+import com.bottlevault.catalog.CatalogScope
 import com.bottlevault.common.exception.AccessDeniedException
 import com.bottlevault.common.exception.ApiException
 import com.bottlevault.common.exception.ResourceNotFoundException
@@ -76,8 +77,10 @@ class BottleService(
             securityEvents.emit("quota.exceeded", userId = userId, attrs = mapOf("kind" to "bottles"))
             throw ApiException(HttpStatus.valueOf(422), "Quota Exceeded", "You've reached the limit of $maxBottlesPerUser bottles.")
         }
-        val product = productRepository.findById(UUID.fromString(request.productId))
-            .orElseThrow { ResourceNotFoundException("Product not found") }
+        // Only a product the caller can see: a private product of another user is the
+        // same 404 as one that does not exist (design §3.4).
+        val product = productRepository.findVisibleById(UUID.fromString(request.productId), CatalogScope.visibleTo(userId))
+            ?: throw ResourceNotFoundException("Product not found")
         val user = userRepository.findById(userId)
             .orElseThrow { ResourceNotFoundException("User not found") }
 

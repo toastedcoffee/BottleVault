@@ -45,7 +45,7 @@ class SuggestTimingIntegrationTest : AbstractPostgresIntegrationTest() {
         val brands = generateNames(random, BRANDS, maxWords = 4, maxLength = BRAND_MAX)
         val brandIds = brands.map { UUID.randomUUID() }
         jdbc.batchUpdate(
-            "INSERT INTO brands (id, display_name, normalized_name) VALUES (?, ?, ?)",
+            "INSERT INTO brands (id, display_name, normalized_name, $SHARED) VALUES (?, ?, ?, $SHARED_VALUES)",
             brands.mapIndexed { i, n -> arrayOf<Any>(brandIds[i], n, NameNormalizer.normalize(n)) }
         )
 
@@ -56,7 +56,7 @@ class SuggestTimingIntegrationTest : AbstractPostgresIntegrationTest() {
         val rest = generateNames(random, PRODUCTS - BIG_BRAND_PRODUCTS, maxWords = 8, maxLength = PRODUCT_MAX)
         rest.forEachIndexed { i, n -> productRows += productRow(brandIds[1 + i % (BRANDS - 1)], n) }
         jdbc.batchUpdate(
-            "INSERT INTO products (id, brand_id, display_name, normalized_name, type) VALUES (?, ?, ?, ?, 'WHISKEY')",
+            "INSERT INTO products (id, brand_id, display_name, normalized_name, type, $SHARED) VALUES (?, ?, ?, ?, 'WHISKEY', $SHARED_VALUES)",
             productRows
         )
 
@@ -65,7 +65,22 @@ class SuggestTimingIntegrationTest : AbstractPostgresIntegrationTest() {
         assertEquals(BRAND_MAX, brands.maxOf { it.length })
         assertEquals(PRODUCT_MAX, (bigBrandProducts + rest).maxOf { it.length })
 
-        val token = mockMvc.registerForToken(objectMapper, "timing")
+        val label = "timing-${UUID.randomUUID().toString().take(8)}"
+        val token = mockMvc.registerForToken(objectMapper, label)
+        mockMvc.registerForToken(objectMapper, "$label-other")
+        // The viewer holds 30 pending brands of their own (the H4 day's budget), and another
+        // user holds 30 more that the visibility rule must filter out.
+        fun userId(prefix: String) =
+            jdbc.queryForObject("SELECT id FROM users WHERE email LIKE ? AND email NOT LIKE ?", UUID::class.java, "$prefix-%", "$prefix-other-%")!!
+        val viewer = userId(label)
+        val other = jdbc.queryForObject("SELECT id FROM users WHERE email LIKE ?", UUID::class.java, "$label-other-%")!!
+        for (owner in listOf(viewer, other)) {
+            val pending = generateNames(Random(owner.hashCode()), PENDING_PER_USER, maxWords = 4, maxLength = BRAND_MAX)
+            jdbc.batchUpdate(
+                "INSERT INTO brands (id, display_name, normalized_name, status, owner_scope, created_by) VALUES (?, ?, ?, 'PENDING', ?, ?)",
+                pending.map { arrayOf<Any>(UUID.randomUUID(), it, NameNormalizer.normalize(it), owner, owner) }
+            )
+        }
         val brandTypo = typo(brands.drop(1).first { it.length >= 15 })
         val productTypo = typo(bigBrandProducts.drop(1).first { it.length >= 30 })
 
@@ -129,6 +144,9 @@ class SuggestTimingIntegrationTest : AbstractPostgresIntegrationTest() {
     }
 
     private companion object {
+        const val SHARED = "status, owner_scope"
+        const val SHARED_VALUES = "'APPROVED', '00000000-0000-0000-0000-000000000000'"
+        const val PENDING_PER_USER = 30
         const val BRANDS = 2_638
         const val PRODUCTS = 8_635
         const val BIG_BRAND_PRODUCTS = 600

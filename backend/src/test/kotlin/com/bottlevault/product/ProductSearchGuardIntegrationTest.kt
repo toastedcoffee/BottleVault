@@ -17,14 +17,14 @@ class ProductSearchGuardIntegrationTest : AbstractPostgresIntegrationTest() {
     @Test
     fun `searching with a term that normalizes to empty is refused rather than returning every product`() {
         assertThrows(IllegalArgumentException::class.java) {
-            productService.getProducts(brandId = null, type = null, search = "&")
+            productService.getProducts(brandId = null, type = null, search = "&", viewer = java.util.UUID.randomUUID())
         }
     }
 
     @Test
     fun `searching with only punctuation is refused`() {
         assertThrows(IllegalArgumentException::class.java) {
-            productService.getProducts(brandId = null, type = null, search = "...")
+            productService.getProducts(brandId = null, type = null, search = "...", viewer = java.util.UUID.randomUUID())
         }
     }
 }

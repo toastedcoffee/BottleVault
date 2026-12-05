@@ -546,13 +546,17 @@ spaces.
 Worked example — adding "Suntory" as an alias of the brand `Hibiki`:
 
 ```bash
-docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "UPDATE brands SET aliases = 'Suntory', normalized_aliases = 'suntory' WHERE normalized_name = 'hibiki';"
+docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "UPDATE brands SET aliases = 'Suntory', normalized_aliases = 'suntory' WHERE normalized_name = 'hibiki' AND owner_scope = '00000000-0000-0000-0000-000000000000';"
 ```
+
+The `owner_scope` condition keeps the change on the shared catalog's row. Since
+V14 (§7f) users can hold private rows of the same name, and an alias set there
+would edit a row you never meant to touch.
 
 Confirm it landed on the row you meant:
 
 ```bash
-docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "SELECT display_name, aliases, normalized_aliases FROM brands WHERE normalized_name = 'hibiki';"
+docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "SELECT display_name, aliases, normalized_aliases FROM brands WHERE normalized_name = 'hibiki' AND owner_scope = '00000000-0000-0000-0000-000000000000';"
 ```
 
 ---
@@ -707,9 +711,56 @@ written:
 and reports everything as already present. Use that to confirm a run: it
 should report `inserted 0` for both files.
 
-A user who adds a brand or product with the same key while the import runs makes
-the import fail with a unique-key error and roll back. Run it again. The row the
-user added is then kept as already present.
+The import reads and writes only the shared catalog. What users add is private
+to them until it is approved (§7f), so a user adding a brand or product while the
+import runs cannot collide with it.
+
+---
+
+## 7f. The catalog visibility migration (V14)
+
+From this release, a brand or product a user adds is visible **only to that
+user** until the maintainer approves it, and a barcode a user submits is kept as
+that user's *claim* instead of being written onto the product. V14 adds the
+columns and table for this:
+
+- `brands` and `products` gain `status` (`APPROVED`, `PENDING`, `REJECTED`),
+  `owner_scope` (the all-zero UUID for the shared catalog, otherwise the user's
+  id) and `created_by`. Every row present when V14 runs becomes `APPROVED` and
+  shared, with no creator, so users see exactly what they saw before.
+- Name uniqueness becomes per scope. The old `UNIQUE` on `brands.display_name`
+  goes; `brands.display_name` is rebuilt to drop it.
+- A new table, `barcode_claims`.
+
+This is a **🛑 backup-required, Class B** update. It drops and rebuilds
+constraints and a column. The previous image cannot add a brand or product
+against the new schema, and, worse, its reads have no scope filter, so it would
+show every user's pending brands and products to everyone. If you roll back,
+roll back the snapshot with the image (§6), never the image alone.
+
+**1. Snapshot** (§4).
+
+**2. Deploy** the new images (§5). Flyway applies V14 when the API starts; on a
+catalog of a few thousand rows that takes well under a minute.
+
+**3. Check** that every existing row came through as approved and shared. Each
+query must print a row `APPROVED | 00000000-0000-0000-0000-000000000000` with
+the table's count from before the deploy. The API is already serving, so a
+brand or product a user has added since shows up as an extra `PENDING` row
+under that user's id: that is expected, not a failed migration. Any other
+status, or an `APPROVED` row under a user's id, is wrong.
+
+```bash
+docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "SELECT status, owner_scope, COUNT(*) FROM brands GROUP BY 1, 2;"
+docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "SELECT status, owner_scope, COUNT(*) FROM products GROUP BY 1, 2;"
+```
+
+**4. Then import the seed** (§7e), if this instance is getting one. The import
+writes approved, shared rows; run it only after V14 is in, from the image that
+applied it.
+
+Until the review script exists, entries users add stay private to them, which
+is the safe direction: nothing a user types reaches anyone else.
 
 ## 8. Future hardening (not yet built)
 

@@ -3,7 +3,9 @@
 package com.bottlevault.catalog.importer
 
 import com.bottlevault.brand.Brand
+import com.bottlevault.catalog.CatalogScope
 import com.bottlevault.common.model.AlcoholType
+import com.bottlevault.common.model.CatalogStatus
 import com.bottlevault.common.text.CatalogLimits
 import com.bottlevault.common.text.NameNormalizer
 import com.bottlevault.product.Product
@@ -11,8 +13,8 @@ import jakarta.persistence.EntityManager
 import org.springframework.transaction.annotation.Transactional
 
 /**
- * Adds seed rows to the shared catalog, in one transaction, inserting a row only where its
- * key is absent. Existing rows always win: a seed brand whose key is already in the catalog
+ * Adds seed rows to the shared catalog, approved and with no creator, in one transaction,
+ * inserting a row only where its key is absent from the shared catalog. Existing rows always win: a seed brand whose key is already in the catalog
  * is left as it is, and the seed's products attach to it.
  *
  * Every key comes from [NameNormalizer], the same as a brand or product created in the app,
@@ -28,7 +30,10 @@ class CatalogImporter(private val entityManager: EntityManager) {
 
     fun import(brandRows: List<SeedRow>, productRows: List<SeedRow>): ImportReport {
         val report = ImportReport()
-        val brandsByKey = entityManager.createQuery("SELECT b FROM Brand b", Brand::class.java)
+        // The shared catalog only: a user's private row of the same name neither blocks a
+        // seed row nor takes its products (design §3.2, 13-B).
+        val brandsByKey = entityManager.createQuery("SELECT b FROM Brand b WHERE b.ownerScope = :shared", Brand::class.java)
+            .setParameter("shared", CatalogScope.SHARED)
             .resultList.associateByTo(mutableMapOf()) { it.normalizedName }
         val brandKeyByDisplay = importBrands(brandRows, brandsByKey, report)
         importProducts(productRows, brandKeyByDisplay, brandsByKey, report)
@@ -74,7 +79,13 @@ class CatalogImporter(private val entityManager: EntityManager) {
                 tally.alreadyPresent++
                 continue
             }
-            val brand = Brand(displayName = display, normalizedName = key, country = country)
+            val brand = Brand(
+                displayName = display,
+                normalizedName = key,
+                country = country,
+                status = CatalogStatus.APPROVED,
+                ownerScope = CatalogScope.SHARED,
+            )
             entityManager.persist(brand)
             brandsByKey[key] = brand
             tally.inserted++
@@ -90,9 +101,10 @@ class CatalogImporter(private val entityManager: EntityManager) {
     ) {
         val tally = report.products
         val existing = entityManager.createQuery(
-            "SELECT b.normalizedName, p.normalizedName FROM Product p JOIN p.brand b",
+            "SELECT b.normalizedName, p.normalizedName FROM Product p JOIN p.brand b" +
+                " WHERE p.ownerScope = :shared AND b.ownerScope = :shared",
             Array<Any>::class.java,
-        ).resultList.mapTo(mutableSetOf()) { (it[0] as String) to (it[1] as String) }
+        ).setParameter("shared", CatalogScope.SHARED).resultList.mapTo(mutableSetOf()) { (it[0] as String) to (it[1] as String) }
         val firstInFile = mutableMapOf<Pair<String, String>, Pair<Int, String>>()
 
         for (row in rows) {
@@ -148,6 +160,8 @@ class CatalogImporter(private val entityManager: EntityManager) {
                     type = type!!,
                     subtype = subtype,
                     isUserCreated = false,
+                    status = CatalogStatus.APPROVED,
+                    ownerScope = CatalogScope.SHARED,
                 ),
             )
             tally.inserted++

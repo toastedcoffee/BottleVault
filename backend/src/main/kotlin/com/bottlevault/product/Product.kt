@@ -4,6 +4,7 @@ package com.bottlevault.product
 
 import com.bottlevault.brand.Brand
 import com.bottlevault.common.model.AlcoholType
+import com.bottlevault.common.model.CatalogStatus
 import jakarta.persistence.*
 import java.math.BigDecimal
 import java.time.Instant
@@ -46,6 +47,19 @@ class Product(
 
     @Column(name = "is_user_created")
     var isUserCreated: Boolean = false,
+
+    /** Review state; APPROVED exactly when [ownerScope] is shared (a database CHECK holds it). */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var status: CatalogStatus,
+
+    /** [CatalogScope.SHARED], or the creating user's id while the row is private. */
+    @Column(name = "owner_scope", nullable = false)
+    var ownerScope: UUID,
+
+    /** The submitting user; null for seeded and grandfathered rows, and after that account is deleted. */
+    @Column(name = "created_by")
+    var createdBy: UUID? = null,
 
     @Column(name = "created_at", updatable = false)
     val createdAt: Instant = Instant.now(),

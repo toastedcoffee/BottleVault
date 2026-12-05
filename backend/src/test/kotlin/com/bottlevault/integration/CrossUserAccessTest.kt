@@ -4,16 +4,21 @@ package com.bottlevault.integration
 
 import com.bottlevault.auth.dto.AuthResponse
 import com.bottlevault.auth.dto.RegisterRequest
+import com.bottlevault.barcode.providers.BarcodeLookupProvider
+import com.bottlevault.barcode.providers.OpenFoodFactsProvider
+import com.bottlevault.barcode.providers.UpcItemDbProvider
 import com.bottlevault.bottle.dto.BottleCreateRequest
 import com.bottlevault.common.model.BottleStatus
 import com.bottlevault.support.AbstractPostgresIntegrationTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockMultipartFile
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.RequestBuilder
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder
@@ -51,9 +56,12 @@ import kotlin.test.assertTrue
  * an id that does not exist: a different status or message would let B probe
  * which ids are real.
  *
- * Deliberately out of scope: the shared brand/product catalog (writable by any
- * signed-in user; tracked separately and not pinned here as correct), rate
- * limiting, input bounds and upload content checks.
+ * The catalog section at the end pins design §3.5 (Cellar Log #13): a brand,
+ * product or barcode claim the owner submitted stays private to the owner until it
+ * is approved, on every read path, by id, list, search, suggest, barcode lookup,
+ * bottle creation and nested in a bottle.
+ *
+ * Deliberately out of scope: rate limiting, input bounds and upload content checks.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -64,6 +72,12 @@ class CrossUserAccessTest : AbstractPostgresIntegrationTest() {
 
     @Autowired
     lateinit var objectMapper: ObjectMapper
+
+    // Present but disabled, so a barcode lookup that falls through to the providers
+    // answers "not found" without leaving the test.
+    @MockitoBean lateinit var upcItemDb: UpcItemDbProvider
+    @MockitoBean lateinit var barcodeLookup: BarcodeLookupProvider
+    @MockitoBean lateinit var openFoodFacts: OpenFoodFactsProvider
 
     private class Account(val email: String, val password: String, val userId: String, val token: String)
 
@@ -83,6 +97,11 @@ class CrossUserAccessTest : AbstractPostgresIntegrationTest() {
 
     @BeforeEach
     fun setup() {
+        for ((mock, source) in listOf(upcItemDb to "upcitemdb", barcodeLookup to "barcodelookup", openFoodFacts to "openfoodfacts")) {
+            Mockito.`when`(mock.source).thenReturn(source)
+            Mockito.`when`(mock.priority).thenReturn(10)
+            Mockito.`when`(mock.isEnabled).thenReturn(false)
+        }
         val nonce = System.nanoTime()
         owner = register("owner-$nonce@example.com", "Owner Account")
         intruder = register("intruder-$nonce@example.com", "Intruder Account")
@@ -462,6 +481,192 @@ class CrossUserAccessTest : AbstractPostgresIntegrationTest() {
                 .content("""{"currentPassword": "${owner.password}", "newPassword": "hijacked-password-3"}""")
         }
         loginUserJson(owner) // the owner's original password still works
+    }
+
+    // ---------------------------------------------------------------------
+    // The catalog: the owner's private brand, products and barcode claims
+    // ---------------------------------------------------------------------
+
+    /** What the owner submitted to the catalog; none of it may reach anyone else. */
+    private inner class PrivateCatalog {
+        val nonce = UUID.randomUUID().toString().take(8)
+        val brandName = "Quillfeather Hollow $nonce"
+        val caskName = "Secretwood Cask $nonce"
+        val batchName = "Hiddenmoor Batch $nonce"
+        val sharedBrandId: String = sharedBrandId()
+        val brandId: String = create("/api/brands", mapOf("name" to brandName))
+        val claimOnPrivate = barcode("1")
+        val claimOnShared = barcode("2")
+        // Under the shared Jack Daniel's, with a barcode: a private product plus a claim.
+        val caskId: String = create(
+            "/api/products",
+            mapOf("name" to caskName, "brandId" to sharedBrandId, "type" to "WHISKEY", "barcode" to claimOnPrivate),
+        )
+        // Under the owner's own pending brand.
+        val batchId: String = create("/api/products", mapOf("name" to batchName, "brandId" to brandId, "type" to "GIN"))
+        // Gap-fill on the shared, approved Old No. 7: only a claim, never its barcode.
+        val gapFill: String = create(
+            "/api/products",
+            mapOf("name" to "Old No. 7", "brandId" to sharedBrandId, "type" to "WHISKEY", "barcode" to claimOnShared),
+        )
+        val ownersPrivateBottle: String = createBottleOn(owner.token, caskId)
+
+        /** Text that identifies the owner's catalog entries. */
+        val fingerprints = mapOf(
+            "brand id" to brandId, "brand name" to brandName,
+            "cask id" to caskId, "cask name" to caskName,
+            "batch id" to batchId, "batch name" to batchName,
+            "claimed barcode (private product)" to claimOnPrivate,
+            "claimed barcode (shared product)" to claimOnShared,
+            "private bottle" to ownersPrivateBottle,
+        )
+
+        private fun barcode(prefix: String) = prefix + (System.nanoTime() % 1_000_000_000_000L).toString().padStart(12, '0')
+
+        private fun create(path: String, body: Map<String, String?>): String {
+            val response = mockMvc.perform(
+                post(path).bearer(owner.token).contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body))
+            ).andReturn().response
+            assertEquals(201, response.status, "fixture: $path ${response.contentAsString}")
+            return objectMapper.readTree(response.contentAsString)["id"].asText()
+        }
+
+        fun assertNoLeak(body: String, context: String) {
+            fingerprints.forEach { (label, needle) -> assertFalse(body.contains(needle), "$context leaked the owner's $label") }
+        }
+    }
+
+    private fun sharedBrandId(): String =
+        objectMapper.readTree(
+            mockMvc.perform(get("/api/brands").param("search", "Jack Daniel").bearer(owner.token))
+                .andExpect(status().isOk).andReturn().response.contentAsString
+        )[0]["id"].asText()
+
+    private fun createBottleOn(token: String, product: String): String {
+        val response = mockMvc.perform(
+            post("/api/bottles").bearer(token).contentType(MediaType.APPLICATION_JSON)
+                .content("""{"productId": "$product"}""")
+        ).andReturn().response
+        assertEquals(201, response.status, response.contentAsString)
+        return objectMapper.readTree(response.contentAsString)["id"].asText()
+    }
+
+    /** GET as [token], 200, the body; also checked for leaks when [catalog] is given. */
+    private fun readOk(request: AbstractMockHttpServletRequestBuilder<*>, token: String): String {
+        val response = mockMvc.perform(request.header("Authorization", "Bearer $token")).andReturn().response
+        assertEquals(200, response.status, response.contentAsString)
+        return response.contentAsString
+    }
+
+    /** The intruder's answer for [realId] equals its answer for an id that exists nowhere, and is a 404. */
+    private fun assertCatalogIdLooksMissing(catalog: PrivateCatalog, label: String, realId: String, request: (String) -> RequestBuilder) {
+        val real = observe(withBearer(request(realId), intruder.token))
+        val missing = observe(withBearer(request(UUID.randomUUID().toString()), intruder.token))
+        assertEquals(404, missing.status, "$label: baseline for a missing id")
+        assertEquals(missing, real, "$label: the owner's id is distinguishable from a missing one")
+        catalog.assertNoLeak(real.body, label)
+    }
+
+    @Test
+    fun `catalog - the owner sees their own private entries`() {
+        val c = PrivateCatalog()
+        assertTrue(readOk(get("/api/brands").param("search", "Quillfeather"), owner.token).contains(c.brandId))
+        assertTrue(readOk(get("/api/brands/${c.brandId}"), owner.token).contains(c.brandName))
+        assertTrue(readOk(get("/api/products/${c.caskId}"), owner.token).contains(c.caskName))
+        assertTrue(readOk(get("/api/products/${c.batchId}"), owner.token).contains(c.batchName))
+        assertTrue(readOk(get("/api/products").param("search", "Secretwood"), owner.token).contains(c.caskId))
+        assertTrue(readOk(get("/api/products").param("brandId", c.brandId), owner.token).contains(c.batchId))
+        assertTrue(readOk(get("/api/brands").param("search", "Secretwood"), owner.token).contains(c.sharedBrandId))
+        assertTrue(readOk(get("/api/brands/suggest").param("name", "Quillfeather Holow ${c.nonce}"), owner.token).contains(c.brandId))
+        assertTrue(readOk(get("/api/products/suggest").param("brandId", c.sharedBrandId).param("name", "Secretwood Caskk ${c.nonce}"), owner.token).contains(c.caskId))
+        assertTrue(readOk(get("/api/barcode/${c.claimOnPrivate}"), owner.token).contains(c.caskId))
+        assertTrue(readOk(get("/api/barcode/${c.claimOnShared}"), owner.token).contains(c.gapFill))
+        assertTrue(readOk(get("/api/bottles/${c.ownersPrivateBottle}"), owner.token).contains(c.caskName))
+    }
+
+    @Test
+    fun `catalog - brand search never shows the owner's brand, or a shared brand through the owner's product`() {
+        val c = PrivateCatalog()
+        for (term in listOf("Quillfeather", "Quillfeather Hollow ${c.nonce}", "Secretwood", "Hiddenmoor Batch")) {
+            val body = readOk(get("/api/brands").param("search", term), intruder.token)
+            c.assertNoLeak(body, "brand search '$term'")
+            assertEquals(0, objectMapper.readTree(body).size(), "brand search '$term' should find nothing for the intruder: $body")
+        }
+    }
+
+    @Test
+    fun `catalog - by id, the owner's brand and products look like ids that do not exist`() {
+        val c = PrivateCatalog()
+        assertCatalogIdLooksMissing(c, "brand by id", c.brandId) { get("/api/brands/$it") }
+        assertCatalogIdLooksMissing(c, "cask by id", c.caskId) { get("/api/products/$it") }
+        assertCatalogIdLooksMissing(c, "batch by id", c.batchId) { get("/api/products/$it") }
+        assertCatalogIdLooksMissing(c, "product list of the owner's brand", c.brandId) { get("/api/products").param("brandId", it) }
+        assertCatalogIdLooksMissing(c, "product suggest in the owner's brand", c.brandId) {
+            get("/api/products/suggest").param("brandId", it).param("name", "Hiddenmoor Batch")
+        }
+    }
+
+    @Test
+    fun `catalog - product lists and searches never show the owner's products`() {
+        val c = PrivateCatalog()
+        val requests = listOf(
+            get("/api/products").param("search", "Secretwood"),
+            get("/api/products").param("search", "Hiddenmoor"),
+            get("/api/products").param("search", "Quillfeather"),
+            get("/api/products").param("brandId", c.sharedBrandId),
+            get("/api/products").param("brandId", c.sharedBrandId).param("search", "Secretwood"),
+            get("/api/products").param("brandId", c.sharedBrandId).param("type", "WHISKEY"),
+            get("/api/products").param("search", "Cask").param("type", "WHISKEY"),
+        )
+        for (request in requests) {
+            c.assertNoLeak(readOk(request, intruder.token), "product list")
+        }
+    }
+
+    @Test
+    fun `catalog - did you mean never offers the owner's names`() {
+        val c = PrivateCatalog()
+        c.assertNoLeak(readOk(get("/api/brands/suggest").param("name", "Quillfeather Holow ${c.nonce}"), intruder.token), "brand suggest")
+        c.assertNoLeak(
+            readOk(get("/api/products/suggest").param("brandId", c.sharedBrandId).param("name", "Secretwood Caskk ${c.nonce}"), intruder.token),
+            "product suggest",
+        )
+    }
+
+    @Test
+    fun `catalog - the owner's barcode claims never answer the intruder's scan`() {
+        val c = PrivateCatalog()
+        for (barcode in listOf(c.claimOnPrivate, c.claimOnShared)) {
+            val body = readOk(get("/api/barcode/$barcode"), intruder.token)
+            val tree = objectMapper.readTree(body)
+            assertFalse(tree["found"].asBoolean(), "scan of $barcode resolved for the intruder: $body")
+            c.assertNoLeak(body.replace(barcode, ""), "barcode lookup")
+        }
+    }
+
+    @Test
+    fun `catalog - a bottle cannot be put on the owner's private product`() {
+        val c = PrivateCatalog()
+        for ((label, id) in listOf("cask" to c.caskId, "batch" to c.batchId)) {
+            assertCatalogIdLooksMissing(c, "bottle on the owner's $label", id) {
+                post("/api/bottles").contentType(MediaType.APPLICATION_JSON).content("""{"productId": "$it"}""")
+            }
+        }
+    }
+
+    @Test
+    fun `catalog - nothing of the owner's catalog is nested in the intruder's bottles or statistics`() {
+        val c = PrivateCatalog()
+        // The intruder's bottle is on the shared Old No. 7, which the owner gap-filled with a claim.
+        for (request in listOf(
+            get("/api/bottles"),
+            get("/api/bottles").param("search", "Old No. 7"),
+            get("/api/bottles/$intruderBottleId"),
+            get("/api/statistics"),
+        )) {
+            c.assertNoLeak(readOk(request, intruder.token), "intruder's bottles")
+        }
+        assertCatalogIdLooksMissing(c, "the owner's private bottle", c.ownersPrivateBottle) { get("/api/bottles/$it") }
     }
 
     // ---------------------------------------------------------------------

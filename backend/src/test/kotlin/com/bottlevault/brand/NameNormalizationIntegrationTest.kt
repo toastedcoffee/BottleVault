@@ -58,12 +58,14 @@ class NameNormalizationIntegrationTest : AbstractPostgresIntegrationTest() {
     }
 
     @Test
-    fun `brands normalized_name is unique`() {
+    fun `brands normalized_name is unique within each owner scope`() {
+        // Since V14 a name is unique per scope, not globally: the shared catalog and
+        // each user may hold one row of a name (CatalogVisibilityIntegrationTest).
         val duplicates = jdbcTemplate.queryForObject(
             """
             SELECT count(*) FROM (
-                SELECT normalized_name FROM brands
-                GROUP BY normalized_name HAVING count(*) > 1
+                SELECT normalized_name, owner_scope FROM brands
+                GROUP BY normalized_name, owner_scope HAVING count(*) > 1
             ) d
             """.trimIndent(),
             Int::class.java,

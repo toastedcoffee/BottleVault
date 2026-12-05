@@ -58,16 +58,21 @@ have the same key. A single space still counts: `Foo Bar` and `FooBar` are
 different keys, while `Foo-Bar` (punctuation removed) matches `FooBar`. Any key
 that a file's producer computed is ignored.
 
-- **A brand** is inserted only if no brand in the catalog has its key. If one
-  does, the existing brand stays as it is.
-- **A product** is inserted only if its brand has no product with its key. The
-  brand is the catalog row with the key of the `brand_display_name`'s row, so
-  a seeded product can attach to a brand that was already there.
+- **A brand** is inserted only if no brand in the shared catalog has its key.
+  If one does, the existing brand stays as it is.
+- **A product** is inserted only if its brand has no shared product with its
+  key. The brand is the shared row with the key of the `brand_display_name`'s
+  row, so a seeded product can attach to a brand that was already there.
+- **Users' private entries do not count.** A brand or product a user added and
+  the maintainer has not yet approved is private to that user. The import does
+  not see it: it neither blocks a seed row of the same name nor receives the
+  seed's products. The two rows then exist side by side until the review merges
+  them.
 - **The same key twice in one file:** the first row wins. Later rows are counted
   as `same key as an earlier row` and each one is listed in the output, so you
   can see which names the normalizer treats as one.
-- Imported rows are ordinary shared catalog rows. They are not marked as
-  created by a user.
+- Imported rows are approved, shared catalog rows, visible to every user. They
+  are not marked as created by a user.
 
 ## Rows that are dropped
 

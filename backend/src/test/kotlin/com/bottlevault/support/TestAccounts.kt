@@ -24,3 +24,10 @@ fun MockMvc.registerForToken(objectMapper: ObjectMapper, label: String = "catalo
     ).andExpect(status().isCreated).andReturn()
     return objectMapper.readValue(result.response.contentAsString, AuthResponse::class.java).accessToken
 }
+
+/**
+ * A user row to act as the catalog viewer in tests that call the catalog services
+ * directly. A real row, because a private brand or product records it in `created_by`.
+ */
+fun com.bottlevault.auth.UserRepository.newCatalogViewer(): UUID =
+    save(com.bottlevault.auth.User(email = "viewer-${UUID.randomUUID()}@example.com", passwordHash = "unused")).id!!

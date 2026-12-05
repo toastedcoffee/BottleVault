@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
 package com.bottlevault.brand
 
+import com.bottlevault.catalog.CatalogScope
+import com.bottlevault.common.model.CatalogStatus
 import com.bottlevault.common.text.NameNormalizer
 import com.bottlevault.support.AbstractPostgresIntegrationTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -19,22 +21,22 @@ class BrandSearchIntegrationTest : AbstractPostgresIntegrationTest() {
     private lateinit var brandRepository: BrandRepository
 
     @Test
-    fun `findByNormalizedName locates a seeded brand regardless of submitted casing`() {
-        val found = brandRepository.findByNormalizedName(NameNormalizer.normalize("JAMESON"))
+    fun `the shared-scope lookup locates a seeded brand regardless of submitted casing`() {
+        val found = brandRepository.findByNormalizedNameAndOwnerScope(NameNormalizer.normalize("JAMESON"), CatalogScope.SHARED)
         assertNotNull(found)
         assertEquals("Jameson", found!!.displayName)
     }
 
     @Test
-    fun `findByNormalizedName ignores punctuation differences`() {
-        val found = brandRepository.findByNormalizedName(NameNormalizer.normalize("jack daniels"))
+    fun `the shared-scope lookup ignores punctuation differences`() {
+        val found = brandRepository.findByNormalizedNameAndOwnerScope(NameNormalizer.normalize("jack daniels"), CatalogScope.SHARED)
         assertNotNull(found)
         assertEquals("Jack Daniel's", found!!.displayName)
     }
 
     @Test
     fun `searchRanked matches an alias that appears in no name field`() {
-        val hibiki = Brand(
+        val hibiki = Brand(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED,
             displayName = "Hibiki",
             normalizedName = NameNormalizer.normalize("Hibiki"),
             aliases = "Suntory",
@@ -42,14 +44,14 @@ class BrandSearchIntegrationTest : AbstractPostgresIntegrationTest() {
         )
         brandRepository.save(hibiki)
 
-        val results = brandRepository.searchRanked(NameNormalizer.normalize("suntory"), PageRequest.of(0, 20))
+        val results = brandRepository.searchRanked(NameNormalizer.normalize("suntory"), listOf(CatalogScope.SHARED), PageRequest.of(0, 20))
 
         assertTrue(results.any { it.displayName == "Hibiki" })
     }
 
     @Test
     fun `searchRanked still matches on the brand name itself`() {
-        val results = brandRepository.searchRanked(NameNormalizer.normalize("glen"), PageRequest.of(0, 20))
+        val results = brandRepository.searchRanked(NameNormalizer.normalize("glen"), listOf(CatalogScope.SHARED), PageRequest.of(0, 20))
         assertTrue(results.any { it.displayName == "Glenfiddich" })
     }
 }

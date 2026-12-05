@@ -3,9 +3,12 @@
 package com.bottlevault.barcode
 
 import com.bottlevault.barcode.dto.BarcodeLookupResponse
+import com.bottlevault.catalog.CatalogScope
 import com.bottlevault.common.exception.RateLimitedException
+import com.bottlevault.common.model.CatalogStatus
 import com.bottlevault.common.security.RateLimiter
 import com.bottlevault.common.security.SecurityEvents
+import com.bottlevault.product.Product
 import com.bottlevault.product.ProductRepository
 import com.bottlevault.product.dto.ProductResponse
 import org.slf4j.LoggerFactory
@@ -21,6 +24,7 @@ import java.util.UUID
 @Service
 class BarcodeService(
     private val productRepository: ProductRepository,
+    private val claimRepository: BarcodeClaimRepository,
     private val missRepository: BarcodeLookupMissRepository,
     providers: List<BarcodeProvider>,
     private val rateLimiter: RateLimiter,
@@ -64,8 +68,8 @@ class BarcodeService(
 
     fun lookupBarcode(barcode: String, userId: UUID): BarcodeLookupResponse {
         val local = readOnly.execute {
-            productRepository.findByBarcode(barcode)?.let {
-                // Mapped inside the transaction: Product.brand is lazy.
+            // Mapped inside the transaction: Product.brand is lazy.
+            localProduct(barcode, userId)?.let {
                 Hit(BarcodeLookupResponse(found = true, source = "local", product = ProductResponse.from(it)))
             } ?: Miss(missRepository.findById(barcode).orElse(null)?.lastAttemptAt)
         }!!
@@ -104,6 +108,17 @@ class BarcodeService(
         if (!skipped) recordMiss(barcode)
         return BarcodeLookupResponse(found = false, source = null)
     }
+
+    /**
+     * The shared catalog's product for [barcode] first (approved, defence in depth), then
+     * the product [userId] themselves claimed it for. Another user's claim never answers:
+     * the lookup falls through to the providers instead (design §3.5).
+     */
+    private fun localProduct(barcode: String, userId: UUID): Product? =
+        productRepository.findByBarcodeInScope(barcode, CatalogScope.SHARED, CatalogStatus.APPROVED)
+            ?: claimRepository.findByBarcodeAndUserId(barcode, userId)?.let {
+                productRepository.findVisibleById(it.productId, CatalogScope.visibleTo(userId))
+            }
 
     private fun recordMiss(barcode: String) {
         try {

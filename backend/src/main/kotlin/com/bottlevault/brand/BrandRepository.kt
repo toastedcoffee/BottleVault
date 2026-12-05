@@ -10,15 +10,20 @@ import java.util.UUID
 interface BrandRepository : JpaRepository<Brand, UUID> {
 
     /**
-     * The duplicate guard and the lookup path. Callers must pass a value already
-     * run through NameNormalizer.normalize, so this stays an exact match against
-     * the unique column.
+     * The duplicate guard, one scope at a time: a name is unique within a scope, not
+     * across scopes. [normalizedName] must already be run through NameNormalizer.
      */
-    fun findByNormalizedName(normalizedName: String): Brand?
+    fun findByNormalizedNameAndOwnerScope(normalizedName: String, ownerScope: UUID): Brand?
+
+    /** The brand, if [scopes] (see CatalogScope.visibleTo) may see it. */
+    @Query("SELECT b FROM Brand b WHERE b.id = :id AND b.ownerScope IN :scopes")
+    fun findVisibleById(id: UUID, scopes: Collection<UUID>): Brand?
 
     /**
      * Search spans the brand's own normalized name, its normalized aliases, and
-     * the normalized names of its products. Aliases are what let "suntory" find
+     * the normalized names of its products. Only rows in [scopes] take part: the
+     * brand itself, and the products that may make it match, so another user's
+     * private product name can never surface a shared brand. Aliases are what let "suntory" find
      * Hibiki, where the term appears in no name field at all.
      *
      * Ranked in SQL (exact name, then prefix, then the rest) so that the page cap
@@ -32,12 +37,14 @@ interface BrandRepository : JpaRepository<Brand, UUID> {
     @Query(
         """
         SELECT b FROM Brand b
-        WHERE b.normalizedName LIKE CONCAT('%', :search, '%')
+        WHERE b.ownerScope IN :scopes
+          AND (b.normalizedName LIKE CONCAT('%', :search, '%')
            OR b.normalizedAliases LIKE CONCAT('%', :search, '%')
            OR EXISTS (
                SELECT 1 FROM Product p
-               WHERE p.brand = b AND p.normalizedName LIKE CONCAT('%', :search, '%')
-           )
+               WHERE p.brand = b AND p.ownerScope IN :scopes
+                 AND p.normalizedName LIKE CONCAT('%', :search, '%')
+           ))
         ORDER BY
            CASE WHEN b.normalizedName = :search THEN 0
                 WHEN b.normalizedName LIKE CONCAT(:search, '%') THEN 1
@@ -45,11 +52,11 @@ interface BrandRepository : JpaRepository<Brand, UUID> {
            b.displayName, b.id
         """
     )
-    fun searchRanked(search: String, pageable: Pageable): List<Brand>
+    fun searchRanked(search: String, scopes: Collection<UUID>, pageable: Pageable): List<Brand>
 
-    /** Every brand as id plus normalized name: the "did you mean" candidate set. */
-    @Query("SELECT b.id AS id, b.normalizedName AS normalizedName FROM Brand b")
-    fun findAllNames(): List<CatalogName>
+    /** Every brand [scopes] may see, as id plus normalized name: the "did you mean" candidate set. */
+    @Query("SELECT b.id AS id, b.normalizedName AS normalizedName FROM Brand b WHERE b.ownerScope IN :scopes")
+    fun findAllNames(scopes: Collection<UUID>): List<CatalogName>
 }
 
 /** A catalog row reduced to what near-match scoring reads. */

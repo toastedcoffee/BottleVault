@@ -18,8 +18,12 @@ class ProductRepositoryImpl : ProductRepositoryCustom {
     @PersistenceContext
     private lateinit var entityManager: EntityManager
 
-    override fun findFiltered(brandId: UUID?, type: AlcoholType?, search: String?, limit: Int): List<Product> {
+    override fun findFiltered(brandId: UUID?, type: AlcoholType?, search: String?, scopes: Collection<UUID>, limit: Int): List<Product> {
         val where = buildList {
+            // Visibility first and unconditional: the product and its brand, so a private
+            // brand never surfaces through a shared product's join or the reverse.
+            add("p.ownerScope IN :scopes")
+            add("b.ownerScope IN :scopes")
             if (brandId != null) add("b.id = :brandId")
             if (type != null) add("p.type = :type")
             if (search != null) add(
@@ -34,10 +38,11 @@ class ProductRepositoryImpl : ProductRepositoryCustom {
         } else ""
         val jpql = buildString {
             append("SELECT p FROM Product p JOIN FETCH p.brand b")
-            if (where.isNotEmpty()) append(" WHERE ").append(where.joinToString(" AND "))
+            append(" WHERE ").append(where.joinToString(" AND "))
             append(" ORDER BY ").append(rank).append("b.displayName, p.displayName, p.id")
         }
         val query = entityManager.createQuery(jpql, Product::class.java).setMaxResults(limit)
+        query.setParameter("scopes", scopes)
         if (brandId != null) query.setParameter("brandId", brandId)
         if (type != null) query.setParameter("type", type)
         if (search != null) query.setParameter("search", search)

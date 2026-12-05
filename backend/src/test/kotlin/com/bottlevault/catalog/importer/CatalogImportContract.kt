@@ -160,7 +160,7 @@ interface CatalogImportContract {
         val brandId = UUID.randomUUID()
         connect(db).use { c ->
             c.prepareStatement(
-                "INSERT INTO brands (id, display_name, normalized_name, country) VALUES (?, ?, ?, ?)",
+                "INSERT INTO brands (id, display_name, normalized_name, country, $SHARED_COLUMNS) VALUES (?, ?, ?, ?, $SHARED_VALUES)",
             ).use {
                 it.setObject(1, brandId)
                 it.setString(2, "EXAMPLE RIDGE CELLARS")
@@ -169,8 +169,8 @@ interface CatalogImportContract {
                 it.executeUpdate()
             }
             c.prepareStatement(
-                """INSERT INTO products (id, brand_id, display_name, normalized_name, type, is_user_created)
-                   VALUES (?, ?, ?, ?, ?, TRUE)""",
+                """INSERT INTO products (id, brand_id, display_name, normalized_name, type, is_user_created, $SHARED_COLUMNS)
+                   VALUES (?, ?, ?, ?, ?, TRUE, $SHARED_VALUES)""",
             ).use {
                 it.setObject(1, UUID.randomUUID())
                 it.setObject(2, brandId)
@@ -204,6 +204,80 @@ interface CatalogImportContract {
         assertEquals("WINE", products[0][1])
         assertEquals(true, products[0][2])
         assertEquals(false, products[1][2])
+    }
+
+    @Test
+    fun `imported rows are approved, shared and have no creator`() {
+        val db = freshDatabase()
+        migrate(db)
+
+        val (code, output) = run(db, "catalog-import", fixtureDir().toString())
+
+        assertEquals(0, code, output)
+        val brands = rows(db, "SELECT status, owner_scope, created_by FROM brands WHERE normalized_name IN ($FIXTURE_BRAND_KEYS)")
+        val products = rows(
+            db,
+            """SELECT p.status, p.owner_scope, p.created_by FROM products p JOIN brands b ON p.brand_id = b.id
+               WHERE b.normalized_name IN ($FIXTURE_BRAND_KEYS)""",
+        )
+        assertEquals(4, brands.size)
+        assertEquals(6, products.size)
+        (brands + products).forEach { assertEquals(listOf<Any?>("APPROVED", SHARED, null), it) }
+    }
+
+    @Test
+    fun `a user's private rows with the seed's names do not block the seed`() {
+        val db = freshDatabase()
+        migrate(db)
+        val user = UUID.randomUUID()
+        val pendingBrand = UUID.randomUUID()
+        val sharedBrand = UUID.randomUUID()
+        val pendingProduct = UUID.randomUUID()
+        connect(db).use { c ->
+            exec(c, "INSERT INTO users (id, email, password_hash) VALUES (?, 'user@example.com', 'x')", user)
+            // The user's own "Example Ridge Cellars", pending, with a product of a seed name.
+            exec(
+                c,
+                """INSERT INTO brands (id, display_name, normalized_name, status, owner_scope, created_by)
+                   VALUES (?, 'EXAMPLE RIDGE CELLARS', 'example ridge cellars', 'PENDING', ?, ?)""",
+                pendingBrand, user, user,
+            )
+            exec(
+                c,
+                """INSERT INTO products (id, brand_id, display_name, normalized_name, type, status, owner_scope, created_by)
+                   VALUES (?, ?, 'Hilltop Reserve White', 'hilltop reserve white', 'WINE', 'PENDING', ?, ?)""",
+                UUID.randomUUID(), pendingBrand, user, user,
+            )
+            // A shared "Sample Creek Brewing", under which the user has a pending seed-named product.
+            exec(
+                c,
+                "INSERT INTO brands (id, display_name, normalized_name, $SHARED_COLUMNS) VALUES (?, 'Sample Creek Brewing', 'sample creek brewing', $SHARED_VALUES)",
+                sharedBrand,
+            )
+            exec(
+                c,
+                """INSERT INTO products (id, brand_id, display_name, normalized_name, type, status, owner_scope, created_by)
+                   VALUES (?, ?, 'Fictional Pale Ale', 'fictional pale ale', 'IPA', 'PENDING', ?, ?)""",
+                pendingProduct, sharedBrand, user, user,
+            )
+        }
+
+        val (code, output) = run(db, "catalog-import", fixtureDir().toString())
+
+        assertEquals(0, code, output)
+        assertTrue(output.lines().any { it.startsWith("brands: read 8, inserted 3, already present 1,") }, output)
+        assertTrue(output.lines().any { it.startsWith("products: read 13, inserted 6, already present 0,") }, output)
+        // The seed's Example Ridge Cellars is a new shared row, and its products attach to it.
+        val ridge = rows(db, "SELECT id FROM brands WHERE normalized_name = 'example ridge cellars' AND status = 'APPROVED'").single()[0]
+        assertEquals(
+            listOf("Hilltop Reserve Red", "Hilltop Reserve White"),
+            rows(db, "SELECT display_name FROM products WHERE brand_id = '$ridge' ORDER BY display_name").map { it[0] },
+        )
+        assertEquals(1, rows(db, "SELECT 1 FROM products WHERE normalized_name = 'fictional pale ale' AND status = 'APPROVED' AND brand_id = '$sharedBrand'").size)
+        // The user's rows are untouched and still private.
+        assertEquals(listOf<Any?>("PENDING", user), rows(db, "SELECT status, owner_scope FROM brands WHERE id = '$pendingBrand'").single())
+        assertEquals(listOf<Any?>("PENDING", user), rows(db, "SELECT status, owner_scope FROM products WHERE id = '$pendingProduct'").single())
+        assertEquals(1, rows(db, "SELECT 1 FROM products WHERE brand_id = '$pendingBrand'").size)
     }
 
     @Test
@@ -276,7 +350,7 @@ interface CatalogImportContract {
         val db = freshDatabase()
         migrate(db)
         connect(db).use { c ->
-            c.prepareStatement("INSERT INTO brands (id, display_name, normalized_name) VALUES (?, ?, ?)").use {
+            c.prepareStatement("INSERT INTO brands (id, display_name, normalized_name, $SHARED_COLUMNS) VALUES (?, ?, ?, $SHARED_VALUES)").use {
                 it.setObject(1, UUID.randomUUID())
                 it.setString(2, "Nonexistent Brand Example")
                 it.setString(3, "nonexistent brand example")
@@ -300,7 +374,7 @@ interface CatalogImportContract {
         // brand also normalizes to it. Its products must not land on that legacy row.
         val legacyId = UUID.randomUUID()
         connect(db).use { c ->
-            c.prepareStatement("INSERT INTO brands (id, display_name, normalized_name) VALUES (?, ?, ?)").use {
+            c.prepareStatement("INSERT INTO brands (id, display_name, normalized_name, $SHARED_COLUMNS) VALUES (?, ?, ?, $SHARED_VALUES)").use {
                 it.setObject(1, legacyId)
                 it.setString(2, "---")
                 it.setString(3, "")
@@ -364,14 +438,13 @@ interface CatalogImportContract {
     fun `a database error part-way rolls the whole import back`() {
         val db = freshDatabase()
         migrate(db)
-        // brands.display_name is UNIQUE (V1). A row whose display name matches a fixture brand
-        // but whose key does not makes that brand's insert fail at flush, after others queued.
+        // A test-only constraint that refuses one fixture product, so its insert fails at
+        // flush after the brands and the other products were queued. (This used to be V1's
+        // UNIQUE on brands.display_name, which V14 removed.) A single comparison, not IN:
+        // see V14 for why H2 needs that.
         connect(db).use { c ->
-            c.prepareStatement("INSERT INTO brands (id, display_name, normalized_name) VALUES (?, ?, ?)").use {
-                it.setObject(1, UUID.randomUUID())
-                it.setString(2, "Placeholder Hollow Distillery")
-                it.setString(3, "a key the importer will not look for")
-                it.executeUpdate()
+            c.createStatement().use {
+                it.execute("ALTER TABLE products ADD CONSTRAINT test_refuse_one CHECK (normalized_name <> 'practice gin')")
             }
         }
         val brands = count(db, "brands")
@@ -400,6 +473,13 @@ interface CatalogImportContract {
         val dir = Files.createTempDirectory("catalog-import-fixture")
         listOf("seed-brands.tsv", "seed-products.tsv").forEach { Files.copy(fixtureDir().resolve(it), dir.resolve(it)) }
         return dir
+    }
+
+    fun exec(c: Connection, sql: String, vararg args: Any?) {
+        c.prepareStatement(sql).use { ps ->
+            args.forEachIndexed { i, v -> ps.setObject(i + 1, v) }
+            ps.executeUpdate()
+        }
     }
 
     fun count(db: Db, table: String): Int = rows(db, "SELECT COUNT(*) FROM $table").single()[0].let { (it as Number).toInt() }
@@ -448,6 +528,11 @@ interface CatalogImportContract {
     }
 
     companion object {
+        /** The shared catalog's scope (V14), and the columns a shared row is written with. */
+        val SHARED: UUID = UUID(0L, 0L)
+        const val SHARED_COLUMNS = "status, owner_scope"
+        const val SHARED_VALUES = "'APPROVED', '00000000-0000-0000-0000-000000000000'"
+
         const val BRANDS_FRESH =
             "brands: read 8, inserted 4, already present 0, same key as an earlier row 1, " +
                 "dropped 3 (country_too_long 1, name_empty 1, name_too_long 1)"
