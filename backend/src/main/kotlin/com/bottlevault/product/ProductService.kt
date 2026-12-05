@@ -120,9 +120,9 @@ class ProductService(
             brandService.findVisible(brandId, viewer)
             findExisting(brandId, normalized, viewer)?.let(::resolved)
         }
-        submittedBarcode?.let { rejectBarcodeConflict(it, existing, viewer) }
+        val target = submittedBarcode?.let { checkBarcode(it, existing, brandId, normalized, viewer) } ?: existing
 
-        val product = existing ?: insert(request, brandId, normalized, viewer)
+        val product = target ?: insert(request, brandId, normalized, viewer)
         if (submittedBarcode != null && submittedBarcode != product.barcode) {
             claim(submittedBarcode, product.id, viewer)
         }
@@ -157,17 +157,24 @@ class ProductService(
      * Refuses, before anything is written, a barcode that `products.barcode` already
      * gives to a different product (shared, approved data), or that [viewer] already
      * claims for a different product. Another user's claim is never consulted.
+     *
+     * Returns the product the create resolves to. Usually that is [target], but when
+     * [target] is null and the viewer's claim names a product of this very key, an
+     * identical create by the same user committed both after [target] was read: the
+     * re-read finds that product, and it is the answer, not a conflict.
      */
-    private fun rejectBarcodeConflict(barcode: String, target: Resolved?, viewer: UUID) {
+    private fun checkBarcode(barcode: String, target: Resolved?, brandId: UUID, normalized: String, viewer: UUID): Resolved? =
         tx.execute {
+            var current = target
+            claimRepository.findByBarcodeAndUserId(barcode, viewer)?.let { claim ->
+                if (current == null) current = findExisting(brandId, normalized, viewer)?.let(::resolved)
+                if (claim.productId != current?.id) throw ResourceAlreadyExistsException(alreadyClaimed(barcode))
+            }
             productRepository.findByBarcode(barcode)?.let {
-                if (it.id != target?.id) throw ResourceAlreadyExistsException(barcodeTaken(barcode))
+                if (it.id != current?.id) throw ResourceAlreadyExistsException(barcodeTaken(barcode))
             }
-            claimRepository.findByBarcodeAndUserId(barcode, viewer)?.let {
-                if (it.productId != target?.id) throw ResourceAlreadyExistsException(alreadyClaimed(barcode))
-            }
+            current
         }
-    }
 
     /** Files [barcode] as [viewer]'s claim on [productId]; repeating the same claim is a no-op. */
     private fun claim(barcode: String, productId: UUID, viewer: UUID) {

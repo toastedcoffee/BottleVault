@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 
 /**
@@ -39,7 +41,7 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
     @Autowired
     private lateinit var productService: ProductService
 
-    @Autowired
+    @MockitoSpyBean
     private lateinit var productRepository: ProductRepository
 
     @MockitoSpyBean
@@ -47,6 +49,9 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
 
     @Autowired
     private lateinit var userRepository: UserRepository
+
+    @Autowired
+    private lateinit var transactionManager: PlatformTransactionManager
 
     private lateinit var viewer: UUID
 
@@ -210,6 +215,35 @@ class ProductCreationGuardIntegrationTest : AbstractPostgresIntegrationTest() {
         reset(claimRepository)
         assertEquals(winner.id, claimRepository.findByBarcodeAndUserId(contended, viewer)!!.productId)
         assertNull(productRepository.findById(loser.id!!).get().barcode)
+    }
+
+    /**
+     * Two identical creates by one user, the second's lookup running before the first
+     * committed its product and claim: by the time the second checks the barcode, the
+     * claim it meets is on the very product it was about to create. That is the same
+     * request answered twice, not a conflict (seen on CI as a 409 in the concurrent
+     * create test of CatalogVisibilityIntegrationTest).
+     *
+     * Simulated deterministically: the spy hides the user's product from the first
+     * lookup only, as the stale read would.
+     */
+    @Test
+    fun `an identical create that overlaps your own answers with that product, not a 409`() {
+        val contended = "5555555555555"
+        val first = productService.createProduct(request("Twin", barcode = contended), viewer)
+        val normalized = NameNormalizer.normalize("Twin")
+        // Read with its brand loaded: the stub hands it back outside this read's session.
+        val real = TransactionTemplate(transactionManager).execute {
+            productRepository.findByBrandIdAndNormalizedNameAndOwnerScope(brandId, normalized, viewer)!!
+                .also { it.brand.displayName }
+        }!!
+        doReturn(null).doReturn(real)
+            .`when`(productRepository).findByBrandIdAndNormalizedNameAndOwnerScope(brandId, normalized, viewer)
+
+        val second = productService.createProduct(request("Twin", barcode = contended), viewer)
+
+        assertEquals(first.id, second.id)
+        assertEquals(first.id, claimRepository.findByBarcodeAndUserId(contended, viewer)!!.productId.toString())
     }
 
     private fun request(name: String, barcode: String?) =
