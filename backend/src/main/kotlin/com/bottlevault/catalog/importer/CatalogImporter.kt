@@ -108,7 +108,8 @@ class CatalogImporter(private val entityManager: EntityManager) {
             }
             // A brand whose own row was dropped still takes products when its key is in the
             // catalog by another route (an existing row, or a kept seed row with the same key).
-            val brand = brandsByKey[brandKey]
+            // Never an empty key: it names no brand, though a legacy row may carry it.
+            val brand = brandKey.takeIf { it.isNotEmpty() }?.let { brandsByKey[it] }
             if (brand == null) {
                 report.drop(tally, "brand_dropped", where, label)
                 continue

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
 package com.bottlevault.catalog.importer
 
+import ch.qos.logback.classic.LoggerContext
 import com.bottlevault.cli.runCli
 import com.bottlevault.common.text.NameNormalizer
 import org.flywaydb.core.Flyway
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.file.Files
@@ -290,6 +292,45 @@ interface CatalogImportContract {
     }
 
     @Test
+    fun `a product of a brand with an empty key never attaches to an empty-key catalog row`() {
+        val db = freshDatabase()
+        migrate(db)
+        // An empty key carries no identity. A legacy row can hold one (the app's empty-key
+        // guard came later and nothing in the schema forbids it); a punctuation-only seed
+        // brand also normalizes to it. Its products must not land on that legacy row.
+        val legacyId = UUID.randomUUID()
+        connect(db).use { c ->
+            c.prepareStatement("INSERT INTO brands (id, display_name, normalized_name) VALUES (?, ?, ?)").use {
+                it.setObject(1, legacyId)
+                it.setString(2, "---")
+                it.setString(3, "")
+                it.executeUpdate()
+            }
+        }
+        val dir = Files.createTempDirectory("catalog-import-empty-key")
+        Files.writeString(dir.resolve("seed-brands.tsv"), "display_name\n!!!\n")
+        Files.writeString(dir.resolve("seed-products.tsv"), "brand_display_name\tproduct_display_name\ttype\n!!!\tPractice Porter\tBEER\n")
+
+        val (code, output) = run(db, "catalog-import", dir.toString())
+
+        assertEquals(0, code, output)
+        assertEquals(0, rows(db, "SELECT 1 FROM products WHERE brand_id = '$legacyId'").size)
+        assertTrue(output.lines().any { it.startsWith("dropped: seed-products.tsv:2 brand_dropped ") }, output)
+    }
+
+    @Test
+    fun `a seed directory that does not exist fails with its path`() {
+        val db = freshDatabase()
+        migrate(db)
+        val missing = emptySeedDir().resolve("no-such-dir")
+
+        val (code, output) = run(db, "catalog-import", missing.toString())
+
+        assertEquals(1, code, output)
+        assertTrue(output.contains(missing.resolve("seed-brands.tsv").toString()), output)
+    }
+
+    @Test
     fun `a malformed line aborts the import with nothing inserted`() {
         val db = freshDatabase()
         migrate(db)
@@ -393,8 +434,17 @@ interface CatalogImportContract {
     private fun runCliCapturing(args: List<String>): Pair<Int, String> {
         val buffer = ByteArrayOutputStream()
         val stream = PrintStream(buffer, true, Charsets.UTF_8)
-        val code = runCli(args, emptyMap(), stream, stream)
-        return code to buffer.toString(Charsets.UTF_8)
+        // The CLI sets the root log level to WARN for its own one-off JVM. Here it shares the
+        // test JVM, so put every level back: a later test that captures INFO events
+        // (SecurityEventsTest) would otherwise see nothing, depending on class order.
+        val logging = LoggerFactory.getILoggerFactory() as LoggerContext
+        val levels = logging.loggerList.associate { it.name to it.level }
+        try {
+            val code = runCli(args, emptyMap(), stream, stream)
+            return code to buffer.toString(Charsets.UTF_8)
+        } finally {
+            logging.loggerList.forEach { it.level = levels[it.name] }
+        }
     }
 
     companion object {

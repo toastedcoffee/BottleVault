@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
 package com.bottlevault.cli
 
+import com.bottlevault.catalog.importer.CatalogImporter
 import jakarta.persistence.EntityManagerFactory
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -38,6 +39,11 @@ class CliIsolationTest {
         assertEquals(0, flyway.info().pending().size)
         assertTrue(context.getBeansOfType(FlywayMigrationStrategy::class.java).isEmpty())
         assertTrue(context.getBeansOfType(CliCommand::class.java).isEmpty())
+        assertTrue(context.getBeanNamesForType(CliConfiguration::class.java).isEmpty())
+        assertTrue(context.getBeanNamesForType(CatalogImporter::class.java).isEmpty())
+        // The CLI's customizer empties these, so Flyway refuses a database ahead of the image.
+        // The API keeps Flyway's default (`*:future`).
+        assertTrue(flyway.configuration.ignoreMigrationPatterns.isNotEmpty())
         assertTrue(entityManagerFactory.metamodel.entities.size > 2, "the API must keep every entity")
     }
 }
