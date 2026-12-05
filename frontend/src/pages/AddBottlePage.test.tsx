@@ -139,9 +139,9 @@ describe('AddBottlePage validation order', () => {
   });
 });
 
-function axiosError(status: number, data: unknown = {}): AxiosError {
+function axiosError(status: number, data: unknown = {}, headers: Record<string, string> = {}): AxiosError {
   const config = { headers: {} } as InternalAxiosRequestConfig;
-  const response = { status, data, headers: {}, statusText: '', config } as AxiosResponse;
+  const response = { status, data, headers, statusText: '', config } as AxiosResponse;
   return new AxiosError(`Request failed with status code ${status}`, 'ERR_BAD_REQUEST', config, null, response);
 }
 
@@ -172,6 +172,17 @@ describe('AddBottlePage error messages', () => {
     createBottle.mutateAsync.mockRejectedValue(axiosError(400, { message: 'notes: must be at most 5000 characters' }));
     submit();
     expect(await screen.findByText('notes: must be at most 5000 characters')).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's sentence, not a countdown in minutes, when today's catalog budget is spent", async () => {
+    const message = "You've added a lot of new catalog entries today. Try again tomorrow.";
+    createBrand.mutateAsync.mockRejectedValue(axiosError(429, { message }, { 'retry-after': '86000' }));
+    await startNewProductWithNewBrand();
+    fireEvent.change(screen.getByLabelText('Product Name'), { target: { value: 'Small Batch' } });
+    submit();
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(/minutes/)).not.toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
   });
 
