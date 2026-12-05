@@ -642,13 +642,15 @@ the container's user (uid 568): for example
 directory is written to.
 
 **3. Run the import.** Use the same image as the running API, so the code and
-the schema match. The password is read from the running API container and
+the schema match. `IMG` is the running container's image ID, not its tag: a
+newer `:latest` that was pulled but not yet deployed is not picked up by
+mistake. The password is read from the running API container and
 passed by name, so it appears neither on the command line nor in your shell
 history:
 
 ```bash
 SEED_DIR=/mnt/<pool>/bottlevault-seed        # the directory from step 2
-IMG=$(docker inspect --format '{{.Config.Image}}' bottlevault-api)
+IMG=$(docker inspect --format '{{.Image}}' bottlevault-api)
 export DATABASE_PASSWORD="$(docker exec bottlevault-api printenv DATABASE_PASSWORD)"
 
 docker run --rm \
@@ -697,7 +699,7 @@ written:
 
 | Exit | Meaning | What to do |
 |---|---|---|
-| 1 | A file is missing or malformed (the message names the file and line), or the database refused an insert and everything was rolled back | Fix the file, or read the database error, and run again |
+| 1 | A file is missing or malformed (the message names the file and line), or the database refused an insert and everything was rolled back, or the command could not start against the database (a `Could not start:` line: unreachable, wrong password, missing setting) | Fix the file or the setting, or read the database error, and run again |
 | 2 | Wrong arguments | Give exactly one directory |
 | 3 | The database is not at this image's migrations | Use the image the API is running (step 3's `IMG`), after the API has started and migrated |
 

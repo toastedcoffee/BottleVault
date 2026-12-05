@@ -53,8 +53,10 @@ Barcode, size, ABV, description and image are never imported.
 
 Every name gets a matching key from the app's own normalizer, the same one that
 checks for duplicates when a user adds a brand or product. The key ignores case,
-accents, punctuation and spacing, so `Côte Example` and `cote example` have the
-same key. Any key that a file's producer computed is ignored.
+accents, punctuation and repeated spacing, so `Côte  Example` and `cote example`
+have the same key. A single space still counts: `Foo Bar` and `FooBar` are
+different keys, while `Foo-Bar` (punctuation removed) matches `FooBar`. Any key
+that a file's producer computed is ignored.
 
 - **A brand** is inserted only if no brand in the catalog has its key. If one
   does, the existing brand stays as it is.
@@ -80,7 +82,7 @@ each reason and lists each dropped line. Dropped rows do not stop the import.
 | `unknown_type` | product | `type` is not one of the codes above |
 | `subtype_too_long` | product | `subtype` is over 100 characters |
 | `brand_not_in_file` | product | No row of `seed-brands.tsv` has its `brand_display_name` |
-| `brand_dropped` | product | Its brand's row was dropped, and no other catalog brand has that brand's key |
+| `brand_dropped` | product | Its brand's row was dropped, and no other catalog brand has that brand's key (an empty key never matches) |
 
 ## Run and result
 
@@ -102,6 +104,6 @@ For each file, inserted + already present + same key + dropped = read.
 | Exit code | Meaning |
 |---|---|
 | 0 | Imported (possibly 0 rows) |
-| 1 | Nothing imported: a file is missing or malformed, or the database refused the insert and everything was rolled back |
+| 1 | Nothing imported: a file is missing or malformed, the database refused the insert and everything was rolled back, or the command could not start against the database (`Could not start:`) |
 | 2 | Usage: give exactly one directory |
 | 3 | Refused: the database is behind or ahead of this image's migrations |
