@@ -1280,7 +1280,7 @@ directory, which keeps the repository's `scripts/` layout.
 cd /mnt/<pool>/configs/bottlevault-ops       # your root-only directory
 mkdir -p scripts/ops
 for f in invite.sh suspend-user.sh revoke-sessions.sh delete-user.sh reset-password.sh \
-         ops/match-ip.sh ops/nightly-pg-dump.sh ops/security-digest.sh; do
+         ops/match-ip.sh ops/nightly-pg-dump.sh ops/rotate-web-logs.sh ops/security-digest.sh; do
   curl -fsSLo "scripts/$f.new" "https://raw.githubusercontent.com/toastedcoffee/BottleVault/<commit-sha>/scripts/$f"
 done
 sha256sum scripts/*.new scripts/ops/*.new
@@ -1306,12 +1306,18 @@ done
 | Sign one account out everywhere | `bash scripts/revoke-sessions.sh user@example.com` (takes up to 15 minutes) |
 | Sign **everyone** out now | `bash scripts/revoke-sessions.sh --all` (asks you to type `ALL SESSIONS`), then rotate `JWT_SECRET` (below). The rotation is what cuts off access tokens at once |
 | Someone is locked out | `bash scripts/reset-password.sh user@example.com`: give the address in lower case. It asks for the new password twice and ends their sessions. The first run pulls `httpd:alpine` |
-| Delete an account and its photos | `bash scripts/delete-user.sh user@example.com --uploads-dir /mnt/<pool>/configs/stacks/bottlevault/data/uploads` asks you to retype the address. Without `--uploads-dir` the photos stay on disk |
+| Delete an account and its photos | `bash scripts/delete-user.sh user@example.com --uploads-dir /mnt/<pool>/configs/stacks/bottlevault/data/uploads` shows what it will delete and clear, then asks you to retype the address. Without `--uploads-dir` the photos stay on disk |
 
-Deleting an account does not remove everything that relates to it: the invite
-bound to their address keeps that address, brands and products they added stay
-in the database (private ones visible to nobody), and copies remain in logs,
-dumps and snapshots until those expire.
+Deleting an account also clears the address and note on the invite it signed up
+with (if that invite was bound to the address or was single-use) and on every
+other invite bound to the address, and revokes any of those that could still be
+used. The rows stay, so `invite.sh list --all` still shows them.
+
+It does not remove everything that relates to the account: brands and products
+they added stay in the database (private ones visible to nobody), a note on an
+invite that is neither of the above (a shared code, say) stays, and copies remain
+in logs, dumps and snapshots until those expire. An account deleted with an older
+copy of the script left its address and note on its invites.
 
 ### Rotating secrets
 
@@ -1422,9 +1428,17 @@ Standard Output" and "Hide Standard Error" unchecked, so that output is emailed
 |---|---|---|
 | Nightly database dump | daily 03:30 | `bash <ops dir>/scripts/ops/nightly-pg-dump.sh <dump dir> 14` (silent unless it fails) |
 | Security digest | daily 07:00 | `bash <ops dir>/scripts/ops/security-digest.sh --logs <stack>/data/logs/api --datasets <pool>/configs/stacks/bottlevault` |
+| Web log rotation | daily 03:45 | `bash <ops dir>/scripts/ops/rotate-web-logs.sh <stack>/data/logs/nginx 30` (silent unless it fails) |
 | Host guard | every minute | see §9 |
 
 The dump holds the database, not the photos, and stays on the same machine: it
 is not an off-site backup. `<dump dir>` holds every account's email address and
 password hash, so make it a root-only directory that no container mounts. The
 job keeps its own dumps for 14 days.
+
+nginx does not rotate its own logs, so without the last job `access.log` and
+`error.log` grow forever. It renames them by date, has nginx start new ones, and
+deletes its renamed files once their last line is 30 days old (change the number
+if you like, and say the same in your privacy notice). The first run sets aside
+everything logged until then, which therefore stays for 30 days more. Use your
+`WEB_LOG_PATH` if you set one.

@@ -13,7 +13,6 @@ import com.bottlevault.common.security.SecurityEvents
 import com.bottlevault.user.dto.ChangePasswordRequest
 import com.bottlevault.user.dto.UpdateProfileRequest
 import org.springframework.beans.factory.annotation.Value
-import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -76,25 +75,34 @@ class AuthService(
             throw ResourceAlreadyExistsException("An account with this email already exists")
         }
 
-        val saved = try {
-            // Flushed here so a concurrent registration of the same email, which
-            // passed existsByEmail too, hits the unique constraint as a clean 409.
-            userRepository.saveAndFlush(
-                User(
-                    email = email,
-                    // Spring Security 7 annotates PasswordEncoder.encode as @Nullable; BCrypt
-                    // never returns null, so assert non-null rather than propagate nullability.
-                    passwordHash = passwordEncoder.encode(request.password)!!,
-                    displayName = request.displayName?.trim()?.ifEmpty { null },
-                    inviteCodeId = inviteId,
-                )
-            )
-        } catch (e: DataIntegrityViolationException) {
+        val user = User(
+            id = UUID.randomUUID(),
+            email = email,
+            // Spring Security 7 annotates PasswordEncoder.encode as @Nullable; BCrypt
+            // never returns null, so assert non-null rather than propagate nullability.
+            passwordHash = passwordEncoder.encode(request.password)!!,
+            displayName = request.displayName?.trim()?.ifEmpty { null },
+            inviteCodeId = inviteId,
+        )
+        // A concurrent registration of the same email passes existsByEmail too. It
+        // gets the same 409 here, and the rollback gives its invite use back.
+        val inserted = userRepository.insertIfEmailFree(
+            id = user.id!!,
+            email = user.email,
+            passwordHash = user.passwordHash,
+            displayName = user.displayName,
+            defaultCurrency = user.defaultCurrency,
+            measurementUnit = user.measurementUnit,
+            createdAt = user.createdAt,
+            updatedAt = user.updatedAt,
+            inviteCodeId = user.inviteCodeId,
+        )
+        if (inserted == 0) {
             securityEvents.emit("auth.register.failure", email = email, attrs = mapOf("reason" to "email_exists"))
             throw ResourceAlreadyExistsException("An account with this email already exists")
         }
-        securityEvents.emit("auth.register.success", userId = saved.id, attrs = mapOf("inviteId" to inviteId?.toString()))
-        return createAuthResponse(saved)
+        securityEvents.emit("auth.register.success", userId = user.id, attrs = mapOf("inviteId" to inviteId?.toString()))
+        return createAuthResponse(user)
     }
 
     @Transactional
