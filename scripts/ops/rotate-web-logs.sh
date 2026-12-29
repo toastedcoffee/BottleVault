@@ -42,12 +42,14 @@ prune() {
 }
 trap prune EXIT
 
-container_state() { docker inspect -f '{{.State.Status}}' "$WEB_CONTAINER" 2>&1; }
+# Standard output only: a warning from the docker CLI must not become part of the
+# state. Errors reach the cron email by themselves.
+container_state() { docker inspect -f '{{.State.Status}}' "$WEB_CONTAINER"; }
 
 # Asked first: without an answer it is unknown whether nginx must be told to
 # reopen, and a renamed file it keeps writing to would never age out.
 if ! state=$(container_state); then
-  echo "cannot inspect the web container '$WEB_CONTAINER', logs not rotated: $state" >&2
+  echo "cannot inspect the web container '$WEB_CONTAINER', logs not rotated" >&2
   exit 1
 fi
 
@@ -61,7 +63,9 @@ for name in access error; do
     status=1
     continue
   fi
-  mv "$DIR/$name.log" "$DIR/$name-$stamp.log"
+  # -T: the web container can write to this folder, so never follow a link to a
+  # directory that appears under the new name.
+  mv -T "$DIR/$name.log" "$DIR/$name-$stamp.log"
 done
 
 # Signalled even when nothing was renamed: it puts right an earlier run that

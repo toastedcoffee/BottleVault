@@ -50,7 +50,8 @@ wait_until_serving() {
 # out). Under /api/ there is no backend here, so it also writes to the error log.
 request() { docker exec "$WEB_CONTAINER" sh -c 'wget -q -O /dev/null "http://$(hostname -i)$1"' _ "$1" 2>/dev/null; true; }
 # lines_with TEXT FILE... — how many lines name it.
-lines_with() { local text="$1"; shift; cat "$@" 2>/dev/null | grep -c -- "$text"; }
+# With no files at all cat would wait on stdin, so it is given an empty one.
+lines_with() { local text="$1"; shift; cat "$@" </dev/null 2>/dev/null | grep -c -- "$text"; }
 rotated() { find "$LOGS" -maxdepth 1 -name "$1-[0-9]*.log" | sort; }
 rotate() { OUT=$(bash "$ROTATE" "$@" 2>&1); STATUS=$?; }
 silent_success() { same "$1: exit status" 0 "$STATUS"; same "$1: no output" "" "$OUT"; }
@@ -135,6 +136,30 @@ same "a name clash is a failure" 1 "$STATUS"
 same "the earlier file is untouched" "already here" "$(cat "$LOGS/access-20300101-000000.log")"
 same "the current log keeps its lines" 1 "$(lines_with marker-clash "$LOGS/access.log")"
 
+echo "== a docker that also prints a warning"
+rm -f "$LOGS"/access-*.log "$LOGS"/error-*.log
+mkdir -p "$WORK/noisy"
+printf '#!/bin/sh\necho "WARNING: something about the docker config" >&2\nexec %s "$@"\n' "$(command -v docker)" > "$WORK/noisy/docker"
+chmod +x "$WORK/noisy/docker"
+request /marker-noisy-before
+PATH="$WORK/noisy:$PATH" rotate "$LOGS"
+same "rotation still succeeds" 0 "$STATUS"
+request /marker-noisy-after
+same "nginx was still told to reopen" 1 "$(lines_with marker-noisy-after "$LOGS/access.log")"
+
+echo "== a directory link appearing under the new name"
+# The log folder is writable by the web container, and this script runs as root.
+rotate "$LOGS" # whatever happened above, nginx now writes to the current files
+rm -f "$LOGS"/access-*.log "$LOGS"/error-*.log
+sleep 1.1 # that run used this second's names
+mkdir -p "$WORK/trap" "$WORK/target"
+printf '#!/bin/sh\nfor last; do :; done\nln -s %s "$last"\nexec %s "$@"\n' "$WORK/target" "$(command -v mv)" > "$WORK/trap/mv"
+chmod +x "$WORK/trap/mv"
+request /marker-link
+PATH="$WORK/trap:$PATH" rotate "$LOGS"
+same "nothing is moved into the linked folder" "" "$(ls -A "$WORK/target")"
+same "the log is set aside under its own name" 1 "$(lines_with marker-link $(rotated access))"
+
 echo "== a stopped web container"
 rm -f "$LOGS"/access-*.log "$LOGS"/error-*.log
 request /marker-stopping
@@ -142,7 +167,7 @@ docker stop "$WEB_CONTAINER" >/dev/null
 aged access-20200101-000000.log '31 days'
 rotate "$LOGS"
 silent_success "rotation while stopped"
-same "its last lines are set aside" 1 "$(cat $(rotated access) | grep -c marker-stopping)"
+same "its last lines are set aside" 1 "$(lines_with marker-stopping $(rotated access))"
 refuse "no empty log is left in its place" test -e "$LOGS/access.log"
 refuse "old files are still deleted" test -e "$LOGS/access-20200101-000000.log"
 rotate "$LOGS"

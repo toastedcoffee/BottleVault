@@ -16,7 +16,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 MIGRATIONS="$ROOT/backend/src/main/resources/db/migration"
 export DB_CONTAINER="bv-test-delete-user-$$" DB_USER=bottlevault DB_NAME=bottlevault
-trap 'docker rm -f "$DB_CONTAINER" >/dev/null 2>&1' EXIT
+# -v: the image declares a volume, which would otherwise be left behind.
+trap 'docker rm -fv "$DB_CONTAINER" >/dev/null 2>&1' EXIT
 
 docker run -d --name "$DB_CONTAINER" -e POSTGRES_USER="$DB_USER" -e POSTGRES_DB="$DB_NAME" \
   -e POSTGRES_PASSWORD=throwaway-test-only postgres:16-alpine >/dev/null || exit 1
