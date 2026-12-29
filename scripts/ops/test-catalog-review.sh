@@ -423,7 +423,7 @@ SQL
   same "pending met rejected in one user's scope: it waits for review" 'PRIV|b2|PENDING|aa|-' "$(product f4)"
   same "the claim the moved barcode made needless is gone, the others live" 'c2:f2:PENDING c3:f4:PENDING' "$(claims)"
   same "aliases came along, without the target's own name or a repeat" 'OLD|Süß/old|suß' "$(sql -c "SELECT aliases || '/' || normalized_aliases FROM brands WHERE id = t.id('b2')")"
-  has "differences are shown" 'country differs: (none) is dropped, "Japan" stays'
+  has "differences are shown" 'country differs: (none) here, "Japan" stays'
   run merge "$(id b5)" "$(id b3)"
   done_ok "merge two private brands of one user"
   same "rejected into pending: pending" 'Eight|b3|PENDING|aa|-' "$(product f8)"

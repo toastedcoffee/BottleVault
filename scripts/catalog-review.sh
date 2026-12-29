@@ -164,7 +164,7 @@ BEGIN
     ORDER BY ord
   LOOP
     IF r.field NOT IN ('barcode', 'aliases') AND r.old IS DISTINCT FROM r.kept THEN
-      PERFORM pg_temp.say(p_indent || r.field || ' differs: ' || pg_temp.q(r.old) || ' is dropped, ' || pg_temp.q(r.kept) || ' stays');
+      PERFORM pg_temp.say(p_indent || r.field || ' differs: ' || pg_temp.q(r.old) || CASE WHEN r.old IS NULL THEN ' here, ' ELSE ' is dropped, ' END || pg_temp.q(r.kept) || ' stays');
     END IF;
   END LOOP;
 END $$;

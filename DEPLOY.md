@@ -746,41 +746,26 @@ or watch the container log during the update for Flyway's line:
 
 ---
 
-## 7b. Populating brand aliases (manual)
+## 7b. Populating brand aliases
 
 `brands.aliases` and `brands.normalized_aliases` exist so a search for one
-term can surface a brand that term never actually appears on — the
+term can surface a brand that term never actually appears on. The
 motivating case is searching "Suntory" and getting `Hibiki`, even though the
 word "Suntory" appears in none of Hibiki's own name fields or its products'.
-There is no API field for this: populating aliases through the app is
-deliberately out of scope for this phase (a maintainer script for it is
-planned for later), so the only route today is a manual SQL update run
-directly against the row.
-
-Both columns must be set together. `aliases` is the human-readable list;
-`normalized_aliases` is what brand search actually matches against (the same
-`LIKE`-based query that reads `normalized_name` also reads this column), so
-setting `aliases` alone silently yields no search benefit and raises no
-error. The value in `normalized_aliases` must match what
-`NameNormalizer.normalize` would produce for that word, not whatever casing
-or spacing you typed into `aliases`: lowercase, no punctuation, single
-spaces.
-
-Worked example — adding "Suntory" as an alias of the brand `Hibiki`:
+There is no API field for this. The maintainer sets aliases with the review
+script (§11, "Reviewing the catalog"):
 
 ```bash
-docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "UPDATE brands SET aliases = 'Suntory', normalized_aliases = 'suntory' WHERE normalized_name = 'hibiki' AND owner_scope = '00000000-0000-0000-0000-000000000000';"
+bash scripts/catalog-review.sh find hibiki            # shows the brand's id
+bash scripts/catalog-review.sh alias-add <brand-id> 'Suntory'
+bash scripts/catalog-review.sh alias-remove <brand-id> 'Suntory'
 ```
 
-The `owner_scope` condition keeps the change on the shared catalog's row. Since
-V14 (§7f) users can hold private rows of the same name, and an alias set there
-would edit a row you never meant to touch.
-
-Confirm it landed on the row you meant:
-
-```bash
-docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "SELECT display_name, aliases, normalized_aliases FROM brands WHERE normalized_name = 'hibiki' AND owner_scope = '00000000-0000-0000-0000-000000000000';"
-```
+Do not update the columns by hand. Search reads `normalized_aliases`, which must
+hold exactly what the app's own normalizer makes of the alias, in the same order as
+`aliases`, with entries separated by `|`. The script asks the running API's image
+for that value and writes both columns together. Only an approved brand can have
+aliases.
 
 ---
 
@@ -982,8 +967,9 @@ docker exec -i bottlevault-db psql -U bottlevault -d bottlevault -c "SELECT stat
 writes approved, shared rows; run it only after V14 is in, from the image that
 applied it.
 
-Until the review script exists, entries users add stay private to them, which
-is the safe direction: nothing a user types reaches anyone else.
+Entries users add stay private to them until you approve them with
+`scripts/catalog-review.sh` (§11, "Reviewing the catalog"). Leaving the queue alone
+is safe: nothing a user types reaches anyone else.
 
 ## 8. Future hardening (not yet built)
 
@@ -1503,6 +1489,7 @@ directory, which keeps the repository's `scripts/` layout.
 cd /mnt/<pool>/configs/bottlevault-ops       # your root-only directory
 mkdir -p scripts/ops
 for f in invite.sh suspend-user.sh revoke-sessions.sh delete-user.sh reset-password.sh \
+         catalog-review.sh \
          ops/match-ip.sh ops/nightly-pg-dump.sh ops/rotate-web-logs.sh ops/security-digest.sh; do
   curl -fsSLo "scripts/$f.new" "https://raw.githubusercontent.com/toastedcoffee/BottleVault/<commit-sha>/scripts/$f"
 done
@@ -1529,7 +1516,7 @@ done
 | Sign one account out everywhere | `bash scripts/revoke-sessions.sh user@example.com` (takes up to 15 minutes) |
 | Sign **everyone** out now | `bash scripts/revoke-sessions.sh --all` (asks you to type `ALL SESSIONS`), then rotate `JWT_SECRET` (below). The rotation is what cuts off access tokens at once |
 | Someone is locked out | `bash scripts/reset-password.sh user@example.com`: give the address in lower case. It asks for the new password twice and ends their sessions. The first run pulls `httpd:alpine` |
-| Delete an account and its photos | `bash scripts/delete-user.sh user@example.com --uploads-dir /mnt/<pool>/configs/stacks/bottlevault/data/uploads` shows what it will delete and clear, then asks you to retype the address. Without `--uploads-dir` the photos stay on disk |
+| Delete an account and its photos | `bash scripts/delete-user.sh user@example.com --uploads-dir /mnt/<pool>/configs/stacks/bottlevault/data/uploads` shows what it will delete and clear, then asks you to retype the address. Without `--uploads-dir` the photos stay on disk. Then run `bash scripts/catalog-review.sh purge-orphans` |
 
 Deleting an account also clears the address and note on the invite it signed up
 with (if that invite was bound to the address or was single-use) and on every
@@ -1537,10 +1524,59 @@ other invite bound to the address, and revokes any of those that could still be
 used. The rows stay, so `invite.sh list --all` still shows them.
 
 It does not remove everything that relates to the account: brands and products
-they added stay in the database (private ones visible to nobody), a note on an
+they added stay in the database (private ones visible to nobody, until
+`purge-orphans` removes them), a note on an
 invite that is neither of the above (a shared code, say) stays, and copies remain
 in logs, dumps and snapshots until those expire. An account deleted with an older
 copy of the script left its address and note on its invites.
+
+### Reviewing the catalog
+
+A brand, product or barcode a user adds is visible to that user only until you
+approve it (§7f). The daily routine:
+
+```bash
+bash scripts/catalog-review.sh list
+```
+
+It starts with the totals and the age of the oldest entry, then shows every entry in
+full: what was typed, how many bottles use it, and which entries of the same name it
+would be merged with. The user is shown as the first 8 characters of their id.
+
+**Approving publishes the text to every user**, and it stays after that user's
+account is deleted. Before approving, read every field for personal information (a
+name, a phone number, "bought for …" in a size or subtype) and for anything that is
+not a real product. Correct a name with `rename` first; a bad size, subtype or country
+cannot be corrected, so merge such an entry into a good one or reject it. Bottles,
+notes, photos and the user's identity are never published.
+
+| To | Command |
+|---|---|
+| Publish a brand, then its products | `bash scripts/catalog-review.sh approve <brand-id> <product-id>` |
+| Publish a barcode for an approved product | `bash scripts/catalog-review.sh approve-barcode <claim-id>` |
+| Keep an entry private to its user and take it off the list | `bash scripts/catalog-review.sh reject <id>` · `… reject-barcode <claim-id>` |
+| Find approved entries and their ids | `bash scripts/catalog-review.sh find 'jack daniels'`, or `find` alone for all of them |
+| Correct a name | `bash scripts/catalog-review.sh rename <id> "Jack Daniel's"` |
+| Make two entries one | `bash scripts/catalog-review.sh merge <from-id> <into-id>`. The second one's values stay |
+| Make a brand findable by another word | `bash scripts/catalog-review.sh alias-add <brand-id> 'Suntory'` · `… alias-remove …` |
+| Undo a rejection | `bash scripts/catalog-review.sh list --rejected`, then `approve <id>` |
+| Remove what deleted accounts left | `bash scripts/catalog-review.sh purge-orphans` |
+
+Each command shows what it will do, including every entry it merges and how many
+bottles move, and asks once (`--yes` skips the question). It never deletes a bottle: a
+merge moves them first. If something changed between the preview and your answer, it
+stops with nothing changed; run it again. Approving cannot be undone with the script.
+Take a snapshot (§4) before a large merge.
+
+Characters that are invisible or could disturb the terminal are shown as `\u{202E}`
+and the like. A name that contains them should be renamed or rejected.
+
+When two products both have an approved barcode, `merge` refuses unless you add
+`--discard-barcode`, which drops the first one's.
+
+`rename`, `find <text>` and the alias commands start a short-lived container from the
+running API's image, with no network, so that names are normalized exactly as the app
+does it. Set `API_CONTAINER` or `DB_CONTAINER` if your containers have other names.
 
 ### Rotating secrets
 
