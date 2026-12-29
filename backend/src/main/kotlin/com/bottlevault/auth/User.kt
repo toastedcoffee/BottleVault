@@ -44,4 +44,12 @@ class User(
 
     @Column(name = "disabled_reason", length = 200)
     var disabledReason: String? = null,
+
+    /** The terms version this account accepted, minimum age included; null: none on record. */
+    @Column(name = "terms_version", length = 32)
+    var termsVersion: String? = null,
+
+    /** When it was accepted. Set exactly when [termsVersion] is (a database check). */
+    @Column(name = "terms_accepted_at")
+    var termsAcceptedAt: Instant? = null,
 )

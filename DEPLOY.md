@@ -1581,6 +1581,41 @@ When two products both have an approved barcode, `merge` refuses unless you add
 running API's image, with no network, so that names are normalized exactly as the app
 does it. Set `API_CONTAINER` or `DB_CONTAINER` if your containers have other names.
 
+### Terms and minimum age
+
+`TERMS_URL` is the address of your terms of use, and `TERMS_VERSION` names the
+version in force, for example `2027-01-15`. With both set, nobody can register or
+sign in without ticking one box: that they meet the minimum age and accept the
+terms. Only the version and the time are stored, never an age, a birth date or a
+country. With both empty, nobody is asked. One without the other, or a value that
+is not valid, stops the API from starting, and its log says which one to fix.
+
+The `backend` service in your compose file has to pass both on. Without these two
+lines the values in the stack env have no effect, and nobody is asked:
+
+```yaml
+      TERMS_URL: ${TERMS_URL:-}
+      TERMS_VERSION: ${TERMS_VERSION:-}
+```
+
+After the redeploy, check while signed out that the sign-in page links your terms,
+and that the registration form, if registration is open to you, shows the box.
+
+The box shows this rule, so your terms must state it too: at least 21 in the
+United States; elsewhere at least 18, or the legal drinking age if that is higher.
+
+**A new `TERMS_VERSION` makes everyone accept again**, and so does turning the
+check on. People who are signed in are signed out within about 15 minutes, asked
+at their next sign-in, and can lose a form they had not saved. To change the terms:
+
+1. Publish the new text at `TERMS_URL` first. Otherwise people accept a version
+   whose text they cannot read.
+2. Change `TERMS_VERSION` and redeploy.
+
+For a day or so afterwards, `terms_required` in the security log is expected: it
+is people being asked, not failed attacks. The digest counts those sign-ins among
+the failed ones.
+
 ### Rotating secrets
 
 Generate new values with `openssl rand -base64 48`. "Redeploy" means updating
@@ -1666,9 +1701,9 @@ It computes the hash the API would (IPv6 per /64) with the running API's
 
 | Event type | Meaning | Attributes and detail |
 |---|---|---|
-| `auth.login.success` / `auth.login.failure` | Sign-in | `reason` on a failure: `bad_credentials`, `throttled` (too many failures for that account), `turnstile` (with `detail`) |
-| `auth.register.success` / `auth.register.failure` | Registration | `inviteId` when an invite was used; `reason` on a failure: `closed`, `invite_invalid`, `email_exists`, `turnstile` (with `detail`) |
-| `auth.refresh.failure` | An unknown, used or expired refresh token was presented | |
+| `auth.login.success` / `auth.login.failure` | Sign-in | `reason` on a failure: `bad_credentials`, `throttled` (too many failures for that account), `turnstile` (with `detail`), `terms_required` (the password was right, but the current terms are not accepted yet) |
+| `auth.register.success` / `auth.register.failure` | Registration | `inviteId` when an invite was used; `reason` on a failure: `closed`, `invite_invalid`, `email_exists`, `turnstile` (with `detail`), `terms_required` |
+| `auth.refresh.failure` | An unknown, used or expired refresh token was presented, or the account has not accepted the current terms | `reason`: `terms_required` in the second case only |
 | `auth.suspended.blocked` | A suspended account tried to sign in or refresh | |
 | `ratelimit.tripped` | A limit in the API refused a request | `bucket`. Per address, logged once per window: `/api/auth/login`, `register`, `refresh`, `logout`, `config`, or `/api/auth/*`. Per user, every refusal: `catalog-creates`, `barcode-claims`, `catalog-suggests`, `uploads`, `barcode-external` |
 | `turnstile.unavailable` | Cloudflare could not be reached to check a visitor; the request was refused | |

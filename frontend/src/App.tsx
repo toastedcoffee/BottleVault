@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/useAuth';
 import AppLayout from './components/layout/AppLayout';
+import LegalLinks from './components/common/LegalLinks';
 import LoadingSpinner from './components/common/LoadingSpinner';
 import ErrorBoundary from './components/common/ErrorBoundary';
 
@@ -70,7 +71,7 @@ function AppRoutes() {
       <Route
         element={
           <ProtectedRoute>
-            <AppLayout />
+            <AppLayout legalLinks={<LegalLinks />} />
           </ProtectedRoute>
         }
       >

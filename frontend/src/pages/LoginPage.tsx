@@ -1,27 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/useAuth';
 import { useAuthConfig } from '../hooks/useAuthConfig';
-import { describeApiError } from '../api/client';
+import { describeApiError, isTermsRequired } from '../api/client';
 import { readInviteFromHash } from '../lib/invite';
+import { safeHttpUrl } from '../lib/safeHttpUrl';
+import type { AuthConfig } from '../types/auth';
 import { Wine } from 'lucide-react';
 import InlineError from '../components/common/InlineError';
+import LegalLinks from '../components/common/LegalLinks';
 import SourceOffer from '../components/common/SourceOffer';
+import TermsCheckbox from '../components/auth/TermsCheckbox';
 import TurnstileWidget from '../components/auth/TurnstileWidget';
 
 const inputClasses =
   'w-full px-3 py-2 bg-surface border border-border rounded-md text-sm text-text-hi placeholder:text-text-low focus:outline-none focus:ring-2 focus:ring-primary-bright focus:border-primary-bright';
 
-/** Only http(s) links are rendered: a misconfigured PRIVACY_URL must never become a javascript: link. */
-function safeHttpUrl(value?: string | null): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null;
-  } catch {
-    return null;
-  }
+/**
+ * The terms to accept, or null when there are none. A version without a usable link
+ * counts as none: the page never offers to accept a text that cannot be opened, and
+ * the server then refuses.
+ */
+function currentTerms(config?: AuthConfig): { version: string; href: string } | null {
+  const href = safeHttpUrl(config?.termsUrl);
+  return config?.termsVersion && href ? { version: config.termsVersion, href } : null;
 }
 
 interface LoginPageProps {
@@ -30,7 +33,7 @@ interface LoginPageProps {
 
 export default function LoginPage({ initialMode = 'login' }: LoginPageProps) {
   const { login, register } = useAuth();
-  const { data: config } = useAuthConfig();
+  const { data: config, reload: reloadConfig } = useAuthConfig();
   // Read once, on first render: an invite link opens registration with the code filled in.
   const [inviteFromLink] = useState(() => readInviteFromHash(window.location.hash));
   const [isRegistering, setIsRegistering] = useState(initialMode === 'register' || inviteFromLink !== null);
@@ -42,6 +45,13 @@ export default function LoginPage({ initialMode = 'login' }: LoginPageProps) {
   const [loading, setLoading] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileReset, setTurnstileReset] = useState(0);
+  // The version that was ticked, not just "ticked": when the terms change under an
+  // open page, the box comes back unticked, because nobody has accepted the new text.
+  const [acceptedVersion, setAcceptedVersion] = useState<string | null>(null);
+  const [termsMissing, setTermsMissing] = useState(false);
+  // Sign-in shows the box only after the server has asked for it.
+  const [termsAskedAtSignIn, setTermsAskedAtSignIn] = useState(false);
+  const termsBox = useRef<HTMLInputElement>(null);
 
   // Then take the code out of the address bar and history.
   useEffect(() => {
@@ -55,15 +65,44 @@ export default function LoginPage({ initialMode = 'login' }: LoginPageProps) {
   const needsInvite = mode === 'invite' || inviteFromLink !== null;
   const privacyHref = safeHttpUrl(config?.privacyUrl);
   const siteKey = config?.turnstileSiteKey || null;
+  const terms = isRegistering || termsAskedAtSignIn ? currentTerms(config) : null;
+  const termsAccepted = terms !== null && acceptedVersion === terms.version;
+
+  const forgetTerms = () => {
+    setAcceptedVersion(null);
+    setTermsMissing(false);
+    setTermsAskedAtSignIn(false);
+  };
+
+  /** The server refused for want of the terms: show the current ones, unticked, and say why. */
+  const askForTerms = async () => {
+    setAcceptedVersion(null);
+    if (!isRegistering) setTermsAskedAtSignIn(true);
+    const fresh = await reloadConfig().catch(() => undefined);
+    if (!currentTerms(fresh)) {
+      setError('The current terms of use could not be loaded. Please try again.');
+    } else if (isRegistering) {
+      setError('Please read the current terms of use, tick the box and try again.');
+    } else {
+      setError('To sign in, confirm that you meet the minimum age and accept the current terms of use.');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (terms && !termsAccepted) {
+      setTermsMissing(true);
+      setError('Please tick the box to confirm your age and accept the terms of use.');
+      termsBox.current?.focus();
+      return;
+    }
     if (siteKey && !turnstileToken) {
       setError('Please complete the verification.');
       return;
     }
     setLoading(true);
+    const acceptedTermsVersion = terms?.version;
     try {
       if (isRegistering) {
         await register({
@@ -72,12 +111,14 @@ export default function LoginPage({ initialMode = 'login' }: LoginPageProps) {
           displayName: displayName || undefined,
           inviteCode: needsInvite ? inviteCode.trim() || undefined : undefined,
           turnstileToken: turnstileToken ?? undefined,
+          acceptedTermsVersion,
         });
       } else {
-        await login({ email, password, turnstileToken: turnstileToken ?? undefined });
+        await login({ email, password, turnstileToken: turnstileToken ?? undefined, acceptedTermsVersion });
       }
     } catch (err: unknown) {
-      setError(describeApiError(err));
+      if (isTermsRequired(err)) await askForTerms();
+      else setError(describeApiError(err));
     } finally {
       setLoading(false);
       // Tokens are single-use: whatever happened, the next attempt needs a new one.
@@ -149,7 +190,11 @@ export default function LoginPage({ initialMode = 'login' }: LoginPageProps) {
                 required
                 maxLength={254}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  // Another account may have accepted already: ask again only if the server does.
+                  if (termsAskedAtSignIn) forgetTerms();
+                }}
                 className={inputClasses}
                 placeholder="you@example.com"
               />
@@ -169,6 +214,16 @@ export default function LoginPage({ initialMode = 'login' }: LoginPageProps) {
                 placeholder={isRegistering ? '8 to 72 characters' : 'Your password'}
               />
             </div>
+
+            {terms && (
+              <TermsCheckbox
+                ref={termsBox}
+                termsHref={terms.href}
+                checked={termsAccepted}
+                invalid={termsMissing && !termsAccepted}
+                onChange={(checked) => setAcceptedVersion(checked ? terms.version : null)}
+              />
+            )}
 
             {siteKey && (
               <TurnstileWidget
@@ -191,11 +246,11 @@ export default function LoginPage({ initialMode = 'login' }: LoginPageProps) {
 
           {isRegistering && privacyHref && (
             <p className="mt-3 text-xs text-text-mid text-center">
-              By creating an account you agree to the{' '}
+              Our{' '}
               <a href={privacyHref} target="_blank" rel="noopener noreferrer" className="text-primary-bright hover:text-primary">
-                Privacy notice
-              </a>
-              .
+                privacy notice
+              </a>{' '}
+              explains what is stored.
             </p>
           )}
 
@@ -203,7 +258,7 @@ export default function LoginPage({ initialMode = 'login' }: LoginPageProps) {
             <div className="mt-4 text-center">
               <button
                 type="button"
-                onClick={() => { setIsRegistering(!isRegistering); setError(''); }}
+                onClick={() => { setIsRegistering(!isRegistering); setError(''); forgetTerms(); }}
                 className="text-sm text-primary-bright hover:text-primary"
               >
                 {isRegistering ? 'Already have an account? Sign in' : "Don't have an account? Register"}
@@ -213,6 +268,7 @@ export default function LoginPage({ initialMode = 'login' }: LoginPageProps) {
         </div>
 
         <div className="mt-6">
+          <LegalLinks />
           <SourceOffer />
         </div>
       </div>
