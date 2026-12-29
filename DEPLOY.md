@@ -376,6 +376,192 @@ docker compose -f docker-compose.prod.yml start backend
 Rolling back the app image **below** the current schema version is not safe if a
 migration has since run — restore the matching data snapshot too.
 
+### Restoring a nightly dump
+
+For a `bottlevault-YYYYMMDD-HHMM.dump` file written by `nightly-pg-dump.sh`
+(§11). Run everything on the Docker host as root, in one bash shell, from top to
+bottom.
+
+A restore puts the whole database back to the moment of the dump. Everything
+added or changed since is lost. The dump holds **no photos**. If you have a ZFS
+snapshot from about the right time, roll that back instead (above): it returns
+the database and the photos together. That matters most when photos were lost
+too, or when the dump is older than the re-encoding of early photos: the API
+replaced those files and deleted the originals, so an older dump names files
+that no longer exist. Step 1 counts them. Photos added since the dump stay on
+disk, attached to no bottle.
+
+```bash
+OPS=/mnt/<pool>/configs/bottlevault-ops        # the scripts directory (§11)
+DUMPS=/mnt/<pool>/bottlevault-dumps            # your <dump dir> (§11)
+DUMP=$DUMPS/bottlevault-YYYYMMDD-HHMM.dump     # the dump to restore
+UPLOADS=/mnt/<pool>/configs/stacks/bottlevault/data/uploads
+```
+
+**1. Rehearse in a scratch container.** The live database is only read.
+
+```bash
+docker run -d --name bv-restore-test --network none -e POSTGRES_USER=bottlevault \
+  -e POSTGRES_PASSWORD=rehearsal -e POSTGRES_DB=bottlevault \
+  "$(docker inspect --format '{{.Config.Image}}' bottlevault-db)"
+until docker exec bv-restore-test pg_isready -q -h 127.0.0.1 -U bottlevault -d bottlevault; do sleep 1; done
+docker exec -i bv-restore-test pg_restore -U bottlevault -d bottlevault --no-owner --single-transaction < "$DUMP" && echo RESTORED
+for t in users brands products bottles; do
+  echo "$t live=$(docker exec bottlevault-db psql -U bottlevault -d bottlevault -tAc "select count(*) from $t") dump=$(docker exec bv-restore-test psql -U bottlevault -d bottlevault -tAc "select count(*) from $t")"
+done
+for c in bv-restore-test bottlevault-db; do
+  echo "$c schema: V$(docker exec $c psql -U bottlevault -d bottlevault -tAc "select version from flyway_schema_history where success order by installed_rank desc limit 1")"
+done
+docker exec bv-restore-test psql -U bottlevault -d bottlevault -tAc "select image_path from bottles where image_path is not null" |
+  { n=0; gone=0; while read -r p; do n=$((n+1)); [ -f "$UPLOADS/$p" ] || gone=$((gone+1)); done; echo "photos: $n in the dump, $gone missing on disk"; }
+docker rm -f -v bv-restore-test
+```
+
+Go on only if it printed `RESTORED` and the counts differ from the live ones
+only by what you know changed since the dump.
+
+**2. Decide which app images will run.** The API applies pending migrations
+when it starts. Compare the two `schema:` lines from step 1.
+
+- **Same version,** or **the dump is older and you are undoing damage to the
+  data:** keep the current images. The API migrates the restored data forward.
+  For a dump older than V9 or V11, run the check in §7a or §7d after step 4 and
+  before step 5.
+- **The dump is older and the newer release is what did the damage:** pin both
+  app images to the commit that was running when the dump was taken (every
+  commit on `main` has images tagged with its SHA). This must print the dump's
+  version:
+
+  ```bash
+  docker run --rm --network none --entrypoint unzip ghcr.io/toastedcoffee/bottlevault-api:<commit-sha> -l app.jar |
+    grep -o 'db/migration/V[0-9]*' | sort -uV | tail -n 1
+  ```
+
+  Never run an image that prints a **lower** version than the database. It
+  still starts, with only a warning in its log, and one from before V14 shows
+  every user's private catalog entries to everyone (§7f).
+
+**3. Stop only the API and save the current state.** Lock the app to yourself
+first (§11, emergency switch 1), so that nobody signs in before step 6.
+
+```bash
+docker stop bottlevault-api
+(umask 077; docker exec bottlevault-db pg_dump -U bottlevault -d bottlevault -Fc > "$DUMPS/before-restore-$(date +%Y%m%d-%H%M).dump") && echo SAVED
+```
+
+The nightly job never deletes a file of that name. If it did not print `SAVED`,
+take a snapshot (§4) before going on. **Do not restart or redeploy the web
+container while the API is stopped:** nginx does not start when it cannot
+resolve the API.
+
+**4. Restore into a new database and swap the names.** Paste this as one
+command. The names change only if the whole restore succeeded, and both change
+together or not at all, so a failure leaves the live database as it was. (Do not
+restore over the live database with `pg_restore --clean`: tables added since the
+dump stay behind.)
+
+```bash
+docker exec bottlevault-db createdb -U bottlevault -T template0 bottlevault_restore &&
+docker exec -i bottlevault-db pg_restore -U bottlevault -d bottlevault_restore --no-owner --single-transaction < "$DUMP" &&
+docker exec bottlevault-db psql -U bottlevault -d postgres -v ON_ERROR_STOP=1 -c \
+  "ALTER DATABASE bottlevault RENAME TO bottlevault_old; ALTER DATABASE bottlevault_restore RENAME TO bottlevault;" &&
+echo SWAPPED || echo "NOT SWAPPED: the live database is unchanged"
+```
+
+After `NOT SWAPPED`, fix what the error names, remove the leftover with
+`docker exec bottlevault-db dropdb -U bottlevault --if-exists bottlevault_restore`,
+and run the command again, or give up with `docker start bottlevault-api`. "Is
+being accessed by other users" means another `psql` session is open. If
+`bottlevault_old` already exists, it is left from an earlier restore.
+
+**5. Start the API.** With the current images:
+
+```bash
+docker start bottlevault-api
+```
+
+With pinned images instead: in the Dockge editor, set the `image:` lines of
+`backend` and `frontend` to `:<commit-sha>`, save and **Deploy** (not Update).
+Then check:
+
+```bash
+docker inspect --format '{{.State.Health.Status}}' bottlevault-api      # healthy, within a minute or so
+docker logs --since 5m bottlevault-api 2>&1 | grep -iE 'flyway|migrat'
+```
+
+Once it is healthy, reload the app, sign in and open a few bottles. If the app
+still calls the API unavailable, restart the web container: that is safe now.
+
+**6. Redo what the restore undid,** before you lift the lockdown.
+
+Sessions that had ended since the dump work again, so end them all (this is
+"Sign everyone out now" in §11, including the `JWT_SECRET` rotation):
+
+```bash
+bash "$OPS/scripts/revoke-sessions.sh" --all
+```
+
+Then compare the accounts with the database you replaced:
+
+```bash
+sql() { docker exec bottlevault-db psql -U bottlevault -d "$1" -tAc "$2"; }
+q="select email from users"
+s="select email from users where disabled_at is not null"
+echo "Deleted since the dump, delete again:"; comm -13 <(sql bottlevault_old "$q" | sort) <(sql bottlevault "$q" | sort)
+echo "Created since the dump, now gone:";     comm -23 <(sql bottlevault_old "$q" | sort) <(sql bottlevault "$q" | sort)
+echo "Suspended before the restore:"; sql bottlevault_old "$s"
+echo "Suspended now:";                sql bottlevault "$s"
+bash "$OPS/scripts/invite.sh" list
+```
+
+- Delete again every account that was deleted since:
+  `bash "$OPS/scripts/delete-user.sh" user@example.com --uploads-dir "$UPLOADS"`
+- Make the suspensions match (`suspend-user.sh`, with `--undo` to lift one).
+- Passwords changed since the dump are the old ones again. Reset any that was
+  changed because it had leaked (`reset-password.sh`).
+- Invites used or revoked since the dump are open again. Revoke those that
+  should not be.
+
+**With pinned images from before V12,** part of this does not fit the older
+schema. There are no suspensions, and before V10 no invites, so those commands
+print `does not exist` errors, and an account that was suspended can sign in
+again. Before V10 the current `delete-user.sh` also stops with that error and
+deletes nothing. Use the copy from the pinned commit instead (§11, "Put the
+scripts on the host"). A copy that old leaves the photos, so read the account's
+id before deleting it, then remove `$UPLOADS/bottles/<user id>` yourself:
+
+```bash
+docker exec bottlevault-db psql -U bottlevault -d bottlevault -tAc "select id from users where email = 'user@example.com'"
+```
+
+If the database you replaced was itself the damaged one, these lists can be
+wrong: check them against your own records too.
+
+**7. Clean up** once you are sure, within a few days: both copies still hold
+everything, including accounts deleted since.
+
+```bash
+docker exec bottlevault-db dropdb -U bottlevault bottlevault_old
+rm "$DUMPS"/before-restore-*.dump
+```
+
+**To undo the restore** before cleaning up:
+
+```bash
+docker stop bottlevault-api &&
+docker exec bottlevault-db psql -U bottlevault -d postgres -v ON_ERROR_STOP=1 -c \
+  "ALTER DATABASE bottlevault RENAME TO bottlevault_restore; ALTER DATABASE bottlevault_old RENAME TO bottlevault;"
+```
+
+Then start the API as in step 5. If you had pinned older images, set them back
+and Deploy instead of using `docker start`: they must not run against the newer
+database. The restored copy stays behind as `bottlevault_restore`. Once you are
+sure you do not need it:
+
+```bash
+docker exec bottlevault-db dropdb -U bottlevault bottlevault_restore
+```
+
 ---
 
 ## 7. Container / path reference
@@ -1434,7 +1620,8 @@ Standard Output" and "Hide Standard Error" unchecked, so that output is emailed
 The dump holds the database, not the photos, and stays on the same machine: it
 is not an off-site backup. `<dump dir>` holds every account's email address and
 password hash, so make it a root-only directory that no container mounts. The
-job keeps its own dumps for 14 days.
+job keeps its own dumps for 14 days. To restore one, see §6, "Restoring a
+nightly dump".
 
 nginx does not rotate its own logs, so without the last job `access.log` and
 `error.log` grow forever. It renames them by date, has nginx start new ones, and
