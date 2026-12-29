@@ -418,7 +418,9 @@ docker rm -f -v bv-restore-test
 ```
 
 Go on only if it printed `RESTORED` and the counts differ from the live ones
-only by what you know changed since the dump.
+only by what you know changed since the dump. (If it sits waiting for more than a
+minute, the scratch container did not start: press Ctrl-C and read the
+`docker run` error.)
 
 **2. Decide which app images will run.** The API applies pending migrations
 when it starts. Compare the two `schema:` lines from step 1.
@@ -426,7 +428,8 @@ when it starts. Compare the two `schema:` lines from step 1.
 - **Same version,** or **the dump is older and you are undoing damage to the
   data:** keep the current images. The API migrates the restored data forward.
   For a dump older than V9 or V11, run the check in §7a or §7d after step 4 and
-  before step 5.
+  before step 5. (Before V10, `delete-user.sh` needs the older copy described
+  under step 6.)
 - **The dump is older and the newer release is what did the damage:** pin both
   app images to the commit that was running when the dump was taken (every
   commit on `main` has images tagged with its SHA). This must print the dump's
@@ -538,7 +541,8 @@ If the database you replaced was itself the damaged one, these lists can be
 wrong: check them against your own records too.
 
 **7. Clean up** once you are sure, within a few days: both copies still hold
-everything, including accounts deleted since.
+everything, including accounts deleted since. In a new shell, set the variables
+at the top again first.
 
 ```bash
 docker exec bottlevault-db dropdb -U bottlevault bottlevault_old
