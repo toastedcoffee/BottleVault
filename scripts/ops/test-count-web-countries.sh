@@ -143,6 +143,16 @@ same "each real request lands in its country and column" \
 same "the header names requests, not people" "$HEADER" "$(head -n 1 "$COUNTS")"
 docker rm -f "$PREFIX-web" "$PREFIX-api" >/dev/null 2>&1
 
+echo "== the lists the script relies on are still the app's"
+# A public endpoint added under /api/ would be counted as signed in.
+same "the API opens nothing but /api/auth/ to anyone" '"/api/auth/**"' \
+  "$(grep 'permitAll' "$ROOT/backend/src/main/kotlin/com/bottlevault/config/SecurityConfig.kt" \
+    | grep -o '"/api/[^"]*"' | tr -d '\r')"
+# A page added to the app would be counted as other. "/" and these:
+same "the pages counted are the app's routes" \
+  '/inventory /inventory/:id /inventory/:id/edit /inventory/add /login /register /settings /statistics ' \
+  "$(grep -o 'path="/[^"]*"' "$ROOT/frontend/src/App.tsx" | cut -d'"' -f2 | LC_ALL=C sort | tr '\n' ' ')"
+
 echo "== what counts as what"
 # is COLUMN STATUS REQUEST — a day holding this one request.
 is() {

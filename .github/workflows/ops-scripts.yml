@@ -19,6 +19,9 @@ on:
       - 'frontend/Dockerfile'
       - 'frontend/nginx.conf'
       - 'frontend/nginx/**'
+      # The country count relies on the app's routes and public API paths.
+      - 'frontend/src/App.tsx'
+      - 'backend/src/main/kotlin/com/bottlevault/config/SecurityConfig.kt'
       - '.github/workflows/ops-scripts.yml'
   pull_request:
     branches: [main]
@@ -36,6 +39,9 @@ on:
       - 'frontend/Dockerfile'
       - 'frontend/nginx.conf'
       - 'frontend/nginx/**'
+      # The country count relies on the app's routes and public API paths.
+      - 'frontend/src/App.tsx'
+      - 'backend/src/main/kotlin/com/bottlevault/config/SecurityConfig.kt'
       - '.github/workflows/ops-scripts.yml'
   workflow_dispatch:
 

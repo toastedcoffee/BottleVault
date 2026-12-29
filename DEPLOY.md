@@ -193,9 +193,9 @@ addresses are recorded in the access log.** Requests from the container's own
 healthcheck arrive on loopback and are excluded. Without Cloudflare — or for
 any client that reaches the published port directly instead of through
 Cloudflare — the `cc=` field reads `-`, not empty, and the line is otherwise
-an ordinary access-log entry. A daily job can keep a count of requests per
-country after these lines are deleted (§11, "Scheduled jobs"); no address, page
-or browser goes into it.
+an ordinary access-log entry. A daily job can save a count of requests per
+country, which stays when these lines are deleted (§11, "Scheduled jobs"). No
+address, page or browser goes into it.
 
 The country field is only as trustworthy as the ingress path: nothing stops a
 client that reaches nginx directly, bypassing Cloudflare, from setting its own
