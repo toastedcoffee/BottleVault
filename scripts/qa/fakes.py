@@ -186,6 +186,10 @@ def fake_docker():
         print("/")
     elif a[:1] == ["logs"]:
         print("a log line")
+    elif a[:1] == ["exec"] and "wget" in a:
+        fail("no route")
+    elif a[:1] in (["exec"], ["kill"], ["run"]):
+        pass
     else:
         fail("unknown command: " + " ".join(a), 2)
 
@@ -245,7 +249,14 @@ def fake_zfs():
             fail("dataset already exists")
         z["count"] = z.get("count", 0) + 1
         copy = path("snap%d" % z["count"])
-        subprocess.run(["cp", "-a", sets[target.split("@")[0]]["mountpoint"], copy], check=True)
+        # A running database adds and removes files meanwhile: copy until nothing is missing.
+        for _ in range(20):
+            shutil.rmtree(copy, ignore_errors=True)
+            if subprocess.run(["cp", "-a", sets[target.split("@")[0]]["mountpoint"], copy]).returncode == 0:
+                break
+            time.sleep(0.5)
+        else:
+            fail("could not copy the folder")
         snaps.append({"name": target, "copy": copy})
         save("zfs.json", z)
     elif a[0] == "rollback" and len(a) == 2:

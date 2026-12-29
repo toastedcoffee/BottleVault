@@ -11,6 +11,7 @@ files or on standard input, and the verdict goes to standard output.
   config      ... < config.json         does the resolved compose config stay
                                         inside QA?
   fingerprint --facts DIR               every container that is not QA's
+  others      --facts DIR               ids of running containers that are not QA's
   mine        --facts DIR KIND          ids of QA's containers or networks
 
 Exit codes: 0 = fine, 1 = refused (one "REFUSED: " line per reason), 2 = the
@@ -218,6 +219,11 @@ def cmd_fingerprint(args):
     return 0
 
 
+def cmd_others(args):
+    print(" ".join(c["id"] for c in load(args.facts)["containers"] if not is_mine(c) and c["status"] == "running"))
+    return 0
+
+
 def cmd_mine(args):
     facts = load(args.facts)
     if args.kind == "networks":
@@ -313,6 +319,10 @@ def cmd_config(args):
         if net.get("enable_ipv6"):
             out.add("network %s has IPv6, which has no QA range" % key)
         subnets = [c.get("subnet") for c in (net.get("ipam") or {}).get("config") or []]
+        if args.sealed and not net.get("internal"):
+            masquerade = (net.get("driver_opts") or {}).get("com.docker.network.bridge.enable_ip_masquerade")
+            if key != "lan" or masquerade != "false":
+                out.add("network %s has a way out, and QA holds personal data" % key)
         if len(subnets) != 1 or not subnets[0]:
             out.add("network %s has no fixed subnet" % key)
             continue
@@ -360,7 +370,10 @@ def main():
     s.add_argument("--sha", required=True)
     s.add_argument("--postgres-image", required=True)
     s.add_argument("--services", required=True)
+    s.add_argument("--sealed", action="store_true")
     s = sub.add_parser("fingerprint")
+    s.add_argument("--facts", required=True)
+    s = sub.add_parser("others")
     s.add_argument("--facts", required=True)
     s = sub.add_parser("mine")
     s.add_argument("--facts", required=True)
