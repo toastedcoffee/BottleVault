@@ -6,6 +6,15 @@ import type { AuthConfig, AuthResponse, LoginRequest, RegisterRequest } from '..
 export const authApi = {
   config: () => apiClient.get<AuthConfig>('/auth/config').then((r) => r.data),
 
+  /**
+   * The same, but never from the browser's cache: the response may be cached for 60
+   * seconds. Only fetch can ask for that; XMLHttpRequest, axios's default, cannot.
+   */
+  freshConfig: () =>
+    apiClient
+      .get<AuthConfig>('/auth/config', { adapter: 'fetch', fetchOptions: { cache: 'reload' } })
+      .then((r) => r.data),
+
   login: (data: LoginRequest) =>
     apiClient.post<AuthResponse>('/auth/login', data).then((r) => r.data),
 

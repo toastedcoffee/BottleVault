@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
-import { Suspense, useState } from 'react';
+import { Suspense, useState, type ReactNode } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
 import { Wine, LogOut, Plus, Menu, X, Settings, BarChart3 } from 'lucide-react';
@@ -8,7 +8,12 @@ import LoadingSpinner from '../common/LoadingSpinner';
 import ServiceBanner from '../common/ServiceBanner';
 import SourceOffer from '../common/SourceOffer';
 
-export default function AppLayout() {
+interface AppLayoutProps {
+  /** The terms and privacy links, shown in the footer above the source offer. */
+  legalLinks?: ReactNode;
+}
+
+export default function AppLayout({ legalLinks }: AppLayoutProps) {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -133,6 +138,7 @@ export default function AppLayout() {
 
       <footer className="border-t border-border mt-8 py-6">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {legalLinks}
           <SourceOffer />
         </div>
       </footer>
