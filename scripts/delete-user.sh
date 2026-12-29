@@ -6,9 +6,18 @@
 # Usage:
 #   ./delete-user.sh <email> [--uploads-dir HOST_PATH]
 #
-# Shows what will be deleted (user + bottle count), then asks you to retype
-# the email to confirm. The bottles.user_id foreign key is ON DELETE CASCADE,
-# so deleting the user automatically removes their bottles.
+# Shows what will be deleted (user + bottle count) and cleared, then asks you to
+# retype the email to confirm. The bottles.user_id foreign key is ON DELETE
+# CASCADE, so deleting the user automatically removes their bottles.
+#
+# Invite records hold the address a code was bound to, and a note that may name
+# the person. In the same transaction as the deletion, both are cleared on:
+#   - the invite the user signed up with, if it was bound to their address or
+#     was single-use (a shared multi-use invite keeps its note);
+#   - every other invite bound to their address.
+# A bound invite that could still be used is revoked too, so that clearing its
+# address does not turn it into a code anyone can use. The rows stay, for
+# `invite.sh list`.
 #
 # Requirements:
 #   - Run on the Docker host (e.g. TrueNAS SCALE shell)
@@ -74,11 +83,35 @@ SELECT COUNT(*) FROM bottles WHERE user_id = :'id'::uuid;
 SQL
 )
 
+# The invites to clear, for the preview and the deletion alike. u.email is the
+# stored spelling; the invite's is normalized before comparing.
+INVITES_TO_CLEAR="u.id = :'id'::uuid
+   AND (i.email IS NOT NULL OR i.note IS NOT NULL)
+   AND (LOWER(TRIM(i.email)) = u.email OR (i.id = u.invite_code_id AND i.max_uses = 1))"
+# A bound invite that still works: without its address, anyone could use it.
+USABLE_BOUND="i.email IS NOT NULL AND i.revoked_at IS NULL AND i.expires_at > NOW() AND i.use_count < i.max_uses"
+
+INVITE_PREVIEW=$(psql_exec -v "id=$USER_ID" <<SQL
+SELECT '  - Invite ' || left(i.id::text, 8) || ': clear ' ||
+       concat_ws(' and ', CASE WHEN i.email IS NOT NULL THEN 'email' END,
+                          CASE WHEN i.note IS NOT NULL THEN 'note' END) ||
+       CASE WHEN $USABLE_BOUND THEN '; revoke it (it could still be used)' ELSE '' END
+FROM invite_codes i, users u
+WHERE $INVITES_TO_CLEAR
+ORDER BY i.created_at, i.id;
+SQL
+)
+
 echo "This will permanently delete:"
 echo "  - User: $EMAIL"
 echo "  - Bottles owned by this user: $BOTTLE_COUNT"
 if [[ -n "$UPLOADS_DIR" ]]; then
   echo "  - Photos in $UPLOADS_DIR/bottles/$USER_ID"
+fi
+if [[ -n "$INVITE_PREVIEW" ]]; then
+  echo
+  echo "And clear their details from these invite records:"
+  printf '%s\n' "$INVITE_PREVIEW"
 fi
 echo
 echo "This cannot be undone."
@@ -91,8 +124,18 @@ if [[ "$CONFIRM" != "$EMAIL" ]]; then
   exit 1
 fi
 
-psql_exec -v "id=$USER_ID" <<'SQL' > /dev/null
+# Invites first: finding them needs the user row. ON_ERROR_STOP ends psql before
+# COMMIT if either statement fails, which rolls both back.
+psql_exec -v "id=$USER_ID" <<SQL > /dev/null
+BEGIN;
+UPDATE invite_codes i
+   SET email = NULL,
+       note = NULL,
+       revoked_at = CASE WHEN $USABLE_BOUND THEN NOW() ELSE i.revoked_at END
+  FROM users u
+ WHERE $INVITES_TO_CLEAR;
 DELETE FROM users WHERE id = :'id'::uuid;
+COMMIT;
 SQL
 
 echo "Deleted user $EMAIL and $BOTTLE_COUNT associated bottle(s)."

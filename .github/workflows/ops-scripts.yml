@@ -7,11 +7,21 @@ on:
     branches: [main]
     paths:
       - 'scripts/ops/**'
+      - 'scripts/delete-user.sh'
+      # The log rotation is tested against the web image as built here.
+      - 'frontend/Dockerfile'
+      - 'frontend/nginx.conf'
+      - 'frontend/nginx/**'
       - '.github/workflows/ops-scripts.yml'
   pull_request:
     branches: [main]
     paths:
       - 'scripts/ops/**'
+      - 'scripts/delete-user.sh'
+      # The log rotation is tested against the web image as built here.
+      - 'frontend/Dockerfile'
+      - 'frontend/nginx.conf'
+      - 'frontend/nginx/**'
       - '.github/workflows/ops-scripts.yml'
   workflow_dispatch:
 
@@ -21,7 +31,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Syntax
@@ -30,3 +40,8 @@ jobs:
         run: bash scripts/ops/match-ip.sh --self-test
       - name: The security digest counts what it should
         run: bash scripts/ops/test-security-digest.sh
+      - name: Deleting an account clears what its invites say about them
+        run: bash scripts/ops/test-delete-user.sh
+      # As root, as cron runs it on the host, with the log folder owned by 568.
+      - name: Web log rotation loses no line and deletes only old files
+        run: sudo bash scripts/ops/test-rotate-web-logs.sh
