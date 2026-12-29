@@ -41,7 +41,7 @@ cleanup() {
   ids=$(docker network ls -q --filter label=com.docker.compose.project=bv-qa)
   # shellcheck disable=SC2086
   [ -z "$ids" ] || docker network rm $ids >/dev/null 2>&1
-  docker rm -f "${STANDIN[@]}" bv-qa-db >/dev/null 2>&1
+  docker rm -fv "${STANDIN[@]}" bv-qa-db >/dev/null 2>&1
   docker network rm bvqa-standin >/dev/null 2>&1
   if [ "$REAL_ZFS" = 1 ]; then zpool destroy "$POOL"; fi
   rm -rf "$BASE"
@@ -87,7 +87,9 @@ zfs snapshot "$POOL/live@before"
 until docker exec bvqa-standin-db pg_isready -q -h 127.0.0.1; do sleep 1; done
 docker exec bvqa-standin-db psql -U postgres -qc "create table t as select 'live data' as x"
 standin() {
-  docker inspect --format '{{.Id}} {{.Image}} {{.State.StartedAt}} {{.State.Status}} {{.RestartCount}} {{json .Mounts}} {{json .NetworkSettings.Networks}}' "${STANDIN[@]}"
+  docker inspect --format '{{.Id}} {{.Image}} {{.State.StartedAt}} {{.State.Status}} {{.RestartCount}} {{json .NetworkSettings.Networks}}' "${STANDIN[@]}"
+  # Docker lists a container's mounts in no fixed order.
+  docker inspect --format '{{range .Mounts}}{{json .}}{{println}}{{end}}' "${STANDIN[@]}" | sort
   docker network inspect --format '{{.Id}} {{json .IPAM}}' bvqa-standin
   docker exec bvqa-standin-db psql -U postgres -tAc 'select * from t'
   cat "$LIVE/photo.jpg"
