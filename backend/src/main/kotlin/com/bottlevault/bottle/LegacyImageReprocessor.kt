@@ -23,6 +23,11 @@ import java.util.UUID
  * keeps its original file and gets its current size recorded, so it counts
  * toward the owner's quota and is never retried. A photo skipped only because
  * the processor was busy is left as it was and tried again on the next start.
+ *
+ * So is a photo whose file is missing, which usually means the uploads folder is
+ * mounted wrongly: `image_bytes` stays null, so it takes no quota until a later
+ * start finds the file. A path that leads outside the uploads folder is never
+ * read; it is recorded as 0 bytes and not retried.
  */
 @Component
 class LegacyImageReprocessor(
@@ -51,26 +56,40 @@ class LegacyImageReprocessor(
         val ids = bottles.findByImagePathIsNotNullAndImageBytesIsNull().mapNotNull { it.id }
         if (ids.isEmpty()) return
         var done = 0
+        var missing = 0
         for (id in ids) {
-            val ok = runCatching { reprocess(id) }
+            val outcome = runCatching { reprocess(id) }
                 .onFailure { log.warn("Could not reprocess the photo of bottle {}: {}", id, it.toString()) }
-                .getOrDefault(false)
-            if (ok) done++
+                .getOrDefault(Outcome.NOT_REENCODED)
+            when (outcome) {
+                Outcome.REENCODED -> done++
+                Outcome.FILE_MISSING -> missing++
+                Outcome.NOT_REENCODED -> {}
+            }
         }
         log.info("Re-encoded {} of {} photos uploaded before photo processing", done, ids.size)
+        if (missing > 0) {
+            log.warn(
+                "{} photos uploaded before photo processing have no file and will be tried again on the " +
+                    "next start. Check that the uploads folder is mounted correctly.",
+                missing,
+            )
+        }
     }
 
-    private fun reprocess(id: UUID): Boolean {
+    private fun reprocess(id: UUID): Outcome {
         // The row is read, and later updated, in short transactions; the decode
         // in between holds no database connection.
         val relative = transactions.execute {
             bottles.findById(id).orElse(null)?.takeIf { it.imageBytes == null }?.imagePath
-        } ?: return false
+        } ?: return Outcome.NOT_REENCODED
         val original = uploadsDir.resolve(relative).normalize()
-        if (!original.startsWith(uploadsDir) || !Files.isRegularFile(original)) {
+        if (!original.startsWith(uploadsDir)) {
+            log.warn("Photo of bottle {} points outside the uploads folder and is not read", id)
             record(id, relative, newPath = null, bytes = 0)
-            return false
+            return Outcome.NOT_REENCODED
         }
+        if (!Files.isRegularFile(original)) return Outcome.FILE_MISSING
 
         val processed = try {
             imageProcessor.process(Files.readAllBytes(original))
@@ -79,7 +98,7 @@ class LegacyImageReprocessor(
         } catch (e: Exception) {
             log.warn("Photo of bottle {} could not be re-encoded and is kept as it is: {}", id, e.message)
             record(id, relative, newPath = null, bytes = Files.size(original))
-            return false
+            return Outcome.NOT_REENCODED
         }
 
         val target = original.resolveSibling("${UUID.randomUUID()}.jpg")
@@ -87,10 +106,10 @@ class LegacyImageReprocessor(
         val newRelative = uploadsDir.relativize(target).toString().replace('\\', '/')
         if (!record(id, relative, newRelative, processed.jpeg.size.toLong())) {
             Files.deleteIfExists(target) // the row changed meanwhile (a new upload or a deletion)
-            return false
+            return Outcome.NOT_REENCODED
         }
         Files.deleteIfExists(original)
-        return true
+        return Outcome.REENCODED
     }
 
     /** Records the outcome, but only if the row still points at [expectedPath] unprocessed. */
@@ -106,4 +125,6 @@ class LegacyImageReprocessor(
                 true
             }
         } ?: false
+
+    private enum class Outcome { REENCODED, NOT_REENCODED, FILE_MISSING }
 }
