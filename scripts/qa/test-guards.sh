@@ -147,7 +147,7 @@ case_life_cycle() {
   qa down; worked
   qa status; says '^  none'
   ANSWER=tank/qa qa destroy; worked
-  [ ! -e "$B/mnt/qa" ] && [ ! -e "$B/tools/qa-stack.conf" ] || note "destroy left something behind"
+  [[ ! -e "$B/mnt/qa" && ! -e "$B/tools/qa-stack.conf" ]] || note "destroy left something behind"
   [ ! -e "$B/tools/.unfinished" ] || note "a finished run is marked as unfinished"
 }
 
@@ -538,7 +538,7 @@ case_cut_destroy_dataset() { running; cut "after ^zfs destroy tank/qa$" tank/qa 
 MUTANTS=$(cat <<'LIST'
 root | qa-stack.sh | [ "$(id -u)" = 0 ] || die | true || die | not_root
 file_writable | qa-stack.sh | only_root_writes "$f" || die | true || die | script_writable script_not_roots settings_writable
-file_link | qa-stack.sh | [ -f "$f" ] && [ ! -L "$f" ] || die | true || die | settings_link
+file_link | qa-stack.sh | [[ -f "$f" && ! -L "$f" ]] || die | true || die | settings_link
 folder_writable | qa-stack.sh | only_root_writes "$HERE" || die | true || die | folder_writable
 parent_writable | qa-stack.sh | if ! only_root_writes "$dir" && | if false && | parent_writable
 settings_unknown_line | qa-stack.sh | [ -n "$found" ] || die | [ -n "$found" ] || continue; true || die | settings_not_run

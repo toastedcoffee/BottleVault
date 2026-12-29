@@ -44,7 +44,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q zfsutils-linux
           sudo modprobe zfs
-          zfs version
+          sudo zfs version
       - name: Find the newest commit on main with published images
         run: |
           git fetch -q --depth 50 origin main

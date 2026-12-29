@@ -169,7 +169,7 @@ guard_files() {
   for f in qa-stack.sh qa_guards.py docker-compose.qa.yml qa-stack.conf; do
     f=$HERE/$f
     if [ "$f" = "$CONF" ] && [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
-    [ -f "$f" ] && [ ! -L "$f" ] || die "$f must be a plain file"
+    [[ -f "$f" && ! -L "$f" ]] || die "$f must be a plain file"
     only_root_writes "$f" || die "$f can be changed by someone other than root. Fix: chown root:root and chmod 600"
   done
   only_root_writes "$HERE" || die "$HERE can be changed by someone other than root. Fix: chown root:root and chmod 700"
@@ -192,7 +192,7 @@ guard_settings() {
 }
 guard_values() {
   [[ "$DATASET" =~ ^$RE_DATASET$ ]] || die "'$DATASET' is not a dataset below a pool, such as <pool>/bottlevault-qa"
-  [[ "$PORT" =~ ^$RE_PORT$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || die "the port must be between 1024 and 65535"
+  [[ "$PORT" =~ ^$RE_PORT$ && "$PORT" -ge 1024 && "$PORT" -le 65535 ]] || die "the port must be between 1024 and 65535"
   guards subnets --block "$SUBNET" > "$TMP/subnets" 2>/dev/null \
     || die "the subnet must be a private /24, such as 172.29.253.0/24, and not the live stack's 172.29.252.0/24"
 }
@@ -210,7 +210,7 @@ guard_dataset() {
   IFS=$'\t' read -r name type mounted mountpoint \
     < <(zfs list -H -t filesystem -o name,type,mounted,mountpoint "$DATASET" 2>/dev/null) \
     || die "there is no dataset $DATASET"
-  [ "$name" = "$DATASET" ] && [ "$type" = filesystem ] || die "$DATASET is not a dataset with files"
+  [[ "$name" = "$DATASET" && "$type" = filesystem ]] || die "$DATASET is not a dataset with files"
   [ "$mounted" = yes ] || die "$DATASET is not mounted"
   [[ "$mountpoint" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "the folder of $DATASET has characters these scripts do not accept"
   [ "$(readlink -f "$mountpoint")" = "$mountpoint" ] || die "$mountpoint is reached through a link"
