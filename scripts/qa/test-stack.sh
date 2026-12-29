@@ -24,7 +24,7 @@ if docker ps -a --format '{{.Names}}' | grep -E '^(bottlevault-|bv-qa-)'; then
   echo "this machine has a BottleVault stack: not testing here" >&2; exit 2
 fi
 
-BASE=$(mktemp -d /opt/bvqa-test.XXXXXX)
+BASE=$(mktemp -d /var/lib/bvqa-test.XXXXXX)
 TOOLS=$BASE/tools POOL=bvqatest$$ PORT=18080 REAL_ZFS=0
 STANDIN=(bvqa-standin-db bvqa-standin-web)
 PASSES=0 FAILS=0 OUT="" RC=0
