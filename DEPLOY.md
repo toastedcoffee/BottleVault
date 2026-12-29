@@ -291,9 +291,10 @@ docker exec bottlevault-db pg_dump -U bottlevault --clean --if-exists bottlevaul
   > bottlevault-$(date +%Y%m%d-%H%M).sql
 ```
 
-`--clean --if-exists` makes the dump self-restoring (it drops objects before
-recreating them). This does **not** include `./data/uploads`; copy that
-directory separately if you rely on the dump alone.
+`--clean --if-exists` adds statements that drop objects before recreating them.
+That does not make the file safe to pipe into the live database: restore it as
+§6 describes. The dump does **not** include `./data/uploads`; copy that directory
+separately if you rely on the dump alone.
 
 ---
 
