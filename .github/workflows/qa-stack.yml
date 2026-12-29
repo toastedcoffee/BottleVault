@@ -39,10 +39,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 50
-          # On a pull request the images to run are those of main, not of the PR.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Install ZFS
         run: |
           sudo apt-get update -q

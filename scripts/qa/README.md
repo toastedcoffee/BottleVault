@@ -24,6 +24,9 @@ override in [`docker-compose.qa.yml`](docker-compose.qa.yml).
 | Memory and CPU | as in the compose file | at most half |
 | After a reboot | starts | stays off |
 
+The two share the server's internet address, and the barcode providers count free
+lookups by address: many lookups in QA use up live's allowance for that day.
+
 ## Set it up
 
 You need root on the Docker host, Docker Compose 2.24.4 or later, ZFS, python3 and
@@ -57,8 +60,26 @@ curl. Start the script with `bash`, not `./`.
 
 `init` takes `--port` and `--subnet` if the defaults are in use. `up` needs the full
 40-character SHA of a commit on `main`, some minutes after its merge, when CI has
-published the images. Then open `http://<server>:18080`. New accounts need an
-invite, as in the beta.
+published the images. Then open `http://<server>:18080`.
+
+**New accounts need an invite, and `invite.sh` works on the live stack unless you
+name another container.** So do all the scripts in `scripts/` and `scripts/ops/`.
+For QA, always write the container in front:
+
+```bash
+DB_CONTAINER=bv-qa-db bash invite.sh create --base-url http://<server>:18080
+```
+
+**If you run the host guard (DEPLOY.md §9), tell it about QA.** It covers only the
+projects it is told about, so without this QA can reach your home network. In your
+`guard.sh`, while QA runs:
+
+- `BV_PROJECTS="bottlevault bv-qa"`
+- `BV_ALLOWED_DNS`: add `1.1.1.1` and `9.9.9.9`, which QA's egress proxy asks.
+
+Then run `./guard.sh apply`. `qa-stack.sh status` says whether QA is covered. Take
+`bv-qa` out again after `down` or `destroy`: the guard warns every minute about a
+project that has no networks.
 
 ## Use it
 
@@ -82,7 +103,7 @@ different or cannot be found out:
   not inherited. Only `init` sets it, and only on an empty dataset with no
   snapshots. It must hold no other dataset.
 - No container outside QA mounts a folder that is, contains or lies inside the QA
-  folder, links included.
+  folder, links included. QA's own folders are plain folders, not links or mounts.
 - QA's container and network names belong to QA. Before a start, its port and
   subnets are free as well.
 - The compose file, after every override, starts only the services QA knows, under

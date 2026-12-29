@@ -115,18 +115,20 @@ def fake_docker():
     d = load("docker.json")
     a = ARGS
     fmt = a[a.index("--format") + 1] if "--format" in a else ""
-    if a[:2] == ["ps", "-aq"]:
+    if a[:2] in (["ps", "-aq"], ["ps", "-q"]):
         want = [x[len("label="):].split("=", 1) for x in a if x.startswith("label=")]
         for c in d["containers"]:
-            if all(c["labels"].get(k) == v for k, v in want):
+            if all(c["labels"].get(k) == v for k, v in want) and (a[1] == "-aq" or c["status"] == "running"):
                 print(c["id"])
     elif a[:3] == ["inspect", "--type", "container"]:
         for i in a[5:]:
-            c = next((c for c in d["containers"] if c["id"] == i), None)
+            c = next((c for c in d["containers"] if i in (c["id"], c["name"][1:])), None)
             if not c:
                 fail("no such container " + i)
             if fmt.startswith('{"id":'):
                 print(json.dumps(c))
+            elif fmt == "{{.Image}}":
+                print(c["image"])
             elif fmt.startswith("{{.State.Status}}"):
                 print(c["status"] + " healthy")
             else:
@@ -149,10 +151,13 @@ def fake_docker():
         d["containers"] = [c for c in d["containers"] if c["id"] != a[1]]
         save("docker.json", d)
     elif a[:2] == ["image", "inspect"]:
-        if a[-1] not in d["images"]:
+        # An image that is here is known by its digest too.
+        digests = {"sha256:live": "cd", "postgres:16-alpine": "ab"}
+        known = d["images"] + ["postgres@sha256:" + digests[i] * 32 for i in d["images"] if i in digests]
+        if a[-1] not in known:
             fail("no such image")
         if "RepoDigests" in fmt:
-            print("postgres@sha256:" + "ab" * 32)
+            print("postgres@sha256:" + ("cd" if a[-1] == "sha256:live" else "ab") * 32)
     elif a[:2] == ["pull", "-q"]:
         if "dead" in a[2]:
             fail("manifest unknown")
@@ -171,6 +176,10 @@ def fake_docker():
     elif a[:1] == ["compose"] and "up" in a:
         compose_up(d)
         save("docker.json", d)
+    elif a[:3] == ["stats", "--no-stream", "--format"]:
+        for i in a[4:]:
+            if any(c["id"] == i for c in d["containers"]):
+                print("%s / 512MiB" % d.get("uses", "100MiB"))
     elif a[:1] == ["version"]:
         print("27.5.1")
     elif a[:1] == ["info"]:
@@ -271,6 +280,9 @@ def fake_zfs():
 
 def fake_findmnt():
     z = load("zfs.json")
+    if ARGS == ["-n", "-r", "-o", "TARGET"]:
+        print("\n".join(["/"] + [s["mountpoint"] for s in z["datasets"].values()] + z.get("mounts", [])))
+        return
     for name, s in z["datasets"].items():
         if s["mountpoint"] == ARGS[-1]:
             print(s.get("source", name) + " zfs")
@@ -298,7 +310,14 @@ def main():
     if TOOL == "docker" and any(k.startswith(("COMPOSE_", "PG_", "UPLOADS_", "DB_")) for k in os.environ):
         fail("the caller's environment reached docker", 9)
     maybe_kill("before")
-    if TOOL in ("ip", "ss"):
+    if TOOL == "iptables":
+        if not os.path.exists(path("iptables.txt")):
+            fail("No chain/target/match by that name.")
+        if ARGS != ["-w", "5", "-S", "BV-GUARD"]:
+            fail("unknown command: " + " ".join(ARGS), 2)
+        with open(path("iptables.txt"), encoding="utf-8") as f:
+            sys.stdout.write(f.read())
+    elif TOOL in ("ip", "ss"):
         with open(path("routes.txt" if TOOL == "ip" else "listening.txt"), encoding="utf-8") as f:
             sys.stdout.write(f.read())
     else:

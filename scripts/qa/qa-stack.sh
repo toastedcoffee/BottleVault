@@ -38,6 +38,7 @@ readonly PROJECT=bv-qa
 readonly REPO_RAW=https://raw.githubusercontent.com/toastedcoffee/BottleVault
 readonly IMAGES=ghcr.io/toastedcoffee/bottlevault
 readonly POSTGRES_TAG=postgres:16-alpine
+readonly LIVE_DB=bottlevault-db
 readonly PROPERTY=bottlevault:role
 readonly SNAP=bvqa
 readonly LOCK=/run/bv-qa-stack.lock
@@ -231,6 +232,21 @@ guard_alone() {
     || die "$DATASET contains other datasets. Refusing to touch it"
 }
 
+# QA's folders are plain folders. This script gives some of them another owner and
+# would follow a link or a mount to somebody else's.
+guard_folders() {
+  local f mounts
+  for f in stack stack/commits dumps data data/postgres data/uploads data/logs data/logs/nginx data/logs/api; do
+    f=$ROOT/$f
+    if [ -L "$f" ] || { [ -e "$f" ] && [ ! -d "$f" ]; }; then die "$f is not a plain folder. Refusing to use it"; fi
+  done
+  mounts=$(findmnt -n -r -o TARGET) || die "could not list this host's mounts"
+  while IFS= read -r f; do
+    # ZFS mounts a snapshot under .zfs when somebody looks into it.
+    if [[ "$f" == "$ROOT/"* && "$f" != "$ROOT/.zfs/"* ]]; then die "something else is mounted at $f. Refusing to use it"; fi
+  done <<<"$mounts"
+}
+
 # guard_host [starting]: nothing else uses QA's names or folder; before a start,
 # nor its port and subnets.
 guard_host() {
@@ -272,6 +288,7 @@ begin() {
   guard_dataset
   guard_mark
   guard_alone
+  guard_folders
   guard_host "${2:-}"
   read_state
   OTHERS=$(guards fingerprint --facts "$TMP/facts")
@@ -344,17 +361,19 @@ write_env() {
   mv -f "$ROOT/stack/qa.env.new" "$ROOT/stack/qa.env"
 }
 
-# The digest of the Postgres already on this host, so that QA rehearses on the
-# same build as live. Never re-pull the tag when it is there: that would move it,
-# and the live stack's next deploy would change its database version.
+# The digest of the live database's image, so that QA rehearses on the same build;
+# without a live one, of the image the compose file asks for. Never re-pull the tag
+# when it is there: that would move it, and the live stack's next deploy would
+# change its database version.
 pin_postgres() {
-  if ! dk image inspect "$POSTGRES_TAG" >/dev/null 2>&1; then dk pull -q "$POSTGRES_TAG" >/dev/null || die "could not pull $POSTGRES_TAG"; fi
-  local digests digest
-  digests=$(dk image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$POSTGRES_TAG") || die "could not read the $POSTGRES_TAG image"
+  local image digests digest
+  image=$(dk inspect --type container --format '{{.Image}}' "$LIVE_DB" 2>/dev/null) || image=$POSTGRES_TAG
+  if ! dk image inspect "$image" >/dev/null 2>&1; then dk pull -q "$image" >/dev/null || die "could not pull $image"; fi
+  digests=$(dk image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image") || die "could not read the image $image"
   while read -r digest; do
     if [[ "$digest" =~ ^$RE_PG$ ]]; then POSTGRES_IMAGE=$digest; return 0; fi
   done <<<"$digests"
-  die "the $POSTGRES_TAG image on this host has no digest"
+  die "the Postgres image $image has no digest"
 }
 
 # Images before files: CI publishes images for commits of this repository's main
@@ -365,6 +384,10 @@ fetch_commit() {
     dk image inspect "$IMAGES-$part:$COMMIT" >/dev/null 2>&1 || dk pull -q "$IMAGES-$part:$COMMIT" >/dev/null \
       || die "there is no $part image for this commit. CI publishes them for commits on main, some minutes after the merge"
   done
+  # After a rollback this can be an older build than the live one. A pull by digest
+  # moves no tag.
+  dk image inspect "$POSTGRES_IMAGE" >/dev/null 2>&1 || dk pull -q "$POSTGRES_IMAGE" >/dev/null \
+    || die "could not pull $POSTGRES_IMAGE"
   [ ! -d "$dir" ] || return 0
   mkdir -p "$dir.new"
   curl -q -fsSL --proto '=https' --max-time 60 -o "$dir.new/docker-compose.prod.yml" "$REPO_RAW/$COMMIT/docker-compose.prod.yml" \
@@ -387,10 +410,23 @@ database_schema() {
     "select version from flyway_schema_history where success order by installed_rank desc limit 1"
 }
 
-check_room() {
-  local memory disk images
-  memory=$(free_memory_mb)
+check_memory() {
+  local memory
+  memory=$(($(free_memory_mb) + $(own_memory_mb)))
   [ "$memory" -ge "$MIN_MEMORY_MB" ] || die "only $memory MB of memory is free and QA wants $MIN_MEMORY_MB MB. Not started, for the live stack's sake"
+}
+# What QA itself uses now, and gives back when its containers are replaced.
+own_memory_mb() {
+  local ids
+  ids=$(dk ps -q --no-trunc --filter "label=com.docker.compose.project=$PROJECT") || ids=""
+  [ -n "$ids" ] || { echo 0; return 0; }
+  # shellcheck disable=SC2086  # ids, one word each
+  dk stats --no-stream --format '{{.MemUsage}}' $ids \
+    | awk '$1 ~ /GiB$/ {mb += $1 * 1024} $1 ~ /MiB$/ {mb += $1} END {printf "%d\n", mb}'
+}
+check_room() {
+  local disk images
+  check_memory
   disk=$(( $(zfs get -H -p -o value available "$DATASET") / 1048576 ))
   [ "$disk" -ge "$MIN_DISK_MB" ] || die "only $disk MB is free in $DATASET and QA wants $MIN_DISK_MB MB"
   images=$(df -Pm "$(dk info --format '{{.DockerRootDir}}')" | awk 'NR == 2 {print $4}')
@@ -432,7 +468,7 @@ start_stack() {
   for service in $(services | tr , ' '); do
     wait_healthy "$service" 300 || die "QA did not become healthy. See: qa-stack.sh logs"
   done
-  SCHEMA=$(database_schema)
+  SCHEMA=$(database_schema) || die "the QA database does not answer. See: qa-stack.sh logs db"
   write_state
 }
 
@@ -441,7 +477,8 @@ start_stack() {
 # may not have.
 take_down() {
   local id name service state
-  collect_facts
+  # The answer to a prompt may have taken a while, so ask again whose is whose.
+  guard_host
   guards mine --facts "$TMP/facts" containers > "$TMP/mine"
   while read -r id name service state <&3; do
     case "$state" in
@@ -480,6 +517,25 @@ print_versions() {
   say "database  $POSTGRES_IMAGE"
 }
 
+# Does the host guard (scripts/host/egress-guard.sh) cover QA's networks? It covers
+# only the projects it is told about, and is looked at here, never changed.
+host_guard() {
+  local rules id name open=""
+  collect_facts
+  guards mine --facts "$TMP/facts" networks > "$TMP/mine"
+  [ -s "$TMP/mine" ] || return 0
+  if ! rules=$(iptables -w 5 -S BV-GUARD 2>/dev/null); then
+    say "Host guard: none on this server. QA can reach your home network (DEPLOY.md, section 9)."
+    return 0
+  fi
+  while read -r id name <&3; do
+    grep -Fq -- "-i br-${id:0:12} " <<<"$rules" || open+=" $name"
+  done 3< "$TMP/mine"
+  if [ -z "$open" ]; then say "Host guard: covers QA's networks"; return 0; fi
+  say "WARNING: the host guard does not cover$open."
+  say "  If its BV_PROJECTS names $PROJECT, it does so within a minute: see status. If not, see README.md."
+}
+
 # --- Commands -------------------------------------------------------------------------------
 
 cmd_check() {
@@ -508,6 +564,7 @@ cmd_check() {
   else bad "Compose 2.24.4 or later (this is $v)"; fi
   if v=$(zfs version 2>/dev/null); then ok "ZFS $(head -n 1 <<<"$v")"; else bad "ZFS does not answer"; fi
   v=$(free_memory_mb)
+  v=$((v + $(own_memory_mb)))
   if [ "$v" -ge "$MIN_MEMORY_MB" ]; then ok "free memory: $v MB"; else bad "free memory: $v MB, QA wants $MIN_MEMORY_MB MB"; fi
 
   if [ ! -e "$CONF" ]; then
@@ -528,6 +585,7 @@ cmd_check() {
   guard_dataset
   try "it is marked as the QA dataset" guard_mark
   try "it contains no other dataset" guard_alone
+  try "its folders are plain folders" guard_folders
   try "names, port, subnets and folder are QA's alone" guard_host starting
   try "enough memory and disk" check_room
   [ "$missing" = 0 ]
@@ -553,6 +611,7 @@ cmd_init() {
   [ ! -e "$CONF" ] || die "QA is set up already ($CONF). To start over, run destroy first"
   guard_dataset
   guard_alone
+  guard_folders
   property=$(zfs get -H -o value,source "$PROPERTY" "$DATASET")
   if [ "$property" != $'qa\tlocal' ]; then
     # The first time: only an empty dataset without history can become QA's.
@@ -585,10 +644,10 @@ cmd_up() {
   check_room
   started
   COMMIT=$sha
-  if [ -z "$POSTGRES_IMAGE" ]; then pin_postgres; fi
+  pin_postgres
   say "Fetching the images and the compose file of $COMMIT"
   fetch_commit
-  newest=$(image_schema "$COMMIT")
+  newest=$(image_schema "$COMMIT") || die "could not tell which migrations this commit's image has"
   if [ -n "$SCHEMA" ] && [ "$newest" -lt "$SCHEMA" ]; then
     finished
     die "QA's database is at V$SCHEMA and this commit only knows V$newest. Roll back to a snapshot from before the newer version first"
@@ -600,6 +659,7 @@ cmd_up() {
   start_stack
   finished
   print_versions
+  host_guard
   say "QA is running on port $PORT of this server (http, home network only)."
 }
 
@@ -616,6 +676,7 @@ cmd_status() {
   say "Port      $PORT"
   say "Containers:"
   guards mine --facts "$TMP/facts" containers | awk '{printf "  %-14s %s\n", $2, $4; n++} END {if (!n) print "  none"}'
+  host_guard
   say "Snapshots:"
   own_snapshots | awk -v p="$DATASET@" '{print "  " substr($0, length(p) + 1); n++} END {if (!n) print "  none"}'
 }
@@ -660,6 +721,8 @@ cmd_rollback() {
   # Captured first: `| grep -q` would end the pipe early, which pipefail reports as a failure.
   newer=$(own_snapshots)
   grep -Fxq -- "$snap" <<<"$newer" || die "there is no snapshot $1. See: qa-stack.sh status"
+  # Asked first: QA is started afterwards, and the data must not go back for nothing.
+  check_memory
   newer=$(newer_than "$snap")
   say "This returns the whole QA dataset to the snapshot $1. Everything in QA since then is lost."
   if [ -n "$newer" ]; then
@@ -675,6 +738,7 @@ cmd_rollback() {
     fetch_commit
     start_stack
     print_versions
+    host_guard
   fi
   finished
   say "QA is back at the snapshot $1."

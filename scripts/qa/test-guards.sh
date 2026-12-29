@@ -47,7 +47,7 @@ fresh() {
   # Its own lock, so that cases can run side by side.
   sed -i "s#^readonly LOCK=.*#readonly LOCK=$B/run/lock#" "$B/tools/qa-stack.sh"
   local tool
-  for tool in docker zfs findmnt curl ip ss; do
+  for tool in docker zfs findmnt curl ip ss iptables; do
     printf '#!/bin/sh\nexec python3 -I %s %s %s "$@"\n' "$HERE/fakes.py" "$B/state" "$tool" > "$B/bin/$tool"
     chmod 755 "$B/bin/$tool"
   done
@@ -68,7 +68,7 @@ def box(name, project, service, mounts, ports=None):
                        "com.docker.compose.project.working_dir": b + "/mnt/live"}}
 live = b + "/mnt/live/data"
 json.dump({
-    "images": ["postgres:16-alpine"], "volumes": [],
+    "images": ["postgres:16-alpine", "sha256:live"], "volumes": [],
     "networks": [{"Id": "e" * 64, "Name": "bottlevault_edge", "Labels": {"com.docker.compose.project": "bottlevault"},
                   "IPAM": {"Config": [{"Subnet": "172.29.252.0/24"}]}}],
     "containers": [
@@ -233,14 +233,35 @@ case_mount_volume() {
   ready; edit docker.json 'x["volumes"].append({"Name": "sneaky", "Options": {"device": b + "/mnt/qa", "o": "bind"}})'
   qa up "$SHA1"; refused 'volume sneaky, is the QA folder'
 }
-# QA's own data folder is turned into a link to the live photos.
+# QA's own folders are turned into links to the live ones.
 case_link_to_live() {
+  local f
   ready
-  rm -rf "$B/mnt/qa/data/postgres"; ln -s "$B/mnt/live/data/postgres" "$B/mnt/qa/data/postgres"
-  qa up "$SHA1"
-  [ "$RC" != 0 ] || note "it was not refused"
-  says 'postgres mounts .*outside the QA folder'
-  if calls '^docker compose .* up'; then note "it started"; fi
+  for f in postgres uploads; do
+    rm -rf "$B/mnt/qa/data/$f"; ln -s "$B/mnt/live/data/$f" "$B/mnt/qa/data/$f"
+    qa up "$SHA1"; refused "data/$f is not a plain folder"
+    rm "$B/mnt/qa/data/$f"
+  done
+}
+# The same, after the folders were checked: compose must still not be started.
+case_link_to_live_late() {
+  ready
+  printf '%s\n' '^docker info' "rm -rf '$B/mnt/qa/data/postgres'; ln -s '$B/mnt/live/data/postgres' '$B/mnt/qa/data/postgres'" > "$B/state/hook"
+  qa up "$SHA1"; not_started 'postgres mounts .*outside the QA folder'
+}
+case_mount_in_qa() { ready; edit zfs.json 'x["mounts"] = [b + "/mnt/qa/data/uploads"]'; qa up "$SHA1"; refused 'something else is mounted at'; }
+case_snapshot_browsed() { ready; edit zfs.json 'x["mounts"] = [b + "/mnt/qa/.zfs/snapshot/one"]'; qa up "$SHA1"; worked; }
+# Another stack called bv-qa appears while the script waits for the answer.
+case_foreign_project_late() {
+  running
+  cat > "$B/late.py" <<'PY'
+import json, sys
+f = sys.argv[1]; x = json.load(open(f))
+c = json.loads(json.dumps(x["containers"][3])); c.update(name="/bv-qa-web2", id="d" * 64)
+c["labels"]["com.docker.compose.project"] = "bv-qa"; x["containers"].append(c); json.dump(x, open(f, "w"))
+PY
+  printf '%s\n' '^ss ' "python3 $B/late.py $B/state/docker.json" > "$B/state/hook"
+  ANSWER=tank/qa qa destroy; refused 'belongs to another project called bv-qa'
 }
 
 case_container_name() {
@@ -414,8 +435,48 @@ case_older_schema() {
 case_postgres_tag() {
   running
   if calls 'pull.*postgres'; then note "it pulled the tag the live stack uses"; fi
+  grep -q 'POSTGRES_IMAGE=postgres@sha256:cdcd' "$B/mnt/qa/stack/state" || note "it does not use the live database's image"
+  # Without a live stack: the tag, as it is on the host.
+  ANSWER=tank/qa qa destroy; worked
+  mkdir "$B/mnt/qa"
+  edit docker.json 'x["containers"] = []'; edit zfs.json 'x["datasets"]["tank/qa"] = {"mountpoint": b + "/mnt/qa"}'
+  live_now > "$B/live-before"
+  running
+  if calls 'pull.*postgres'; then note "it pulled a tag that was there"; fi
+  grep -q 'POSTGRES_IMAGE=postgres@sha256:abab' "$B/mnt/qa/stack/state" || note "it does not use the tag's image"
 }
 case_little_disk() { ready; edit zfs.json 'x["available"] = 1 << 30'; qa up "$SHA1"; refused 'only 1024 MB is free'; }
+# The server has less memory free than QA wants, whatever this machine has.
+little_memory() { sed -i 's/^readonly MIN_MEMORY_MB=.*/readonly MIN_MEMORY_MB=99999999/' "$B/tools/qa-stack.sh"; }
+case_little_memory() { ready; little_memory; qa up "$SHA1"; refused 'MB of memory is free'; }
+case_little_memory_rollback() {
+  running; qa snapshot one; qa down; little_memory
+  ANSWER=one qa rollback one; refused 'MB of memory is free'
+}
+# What QA itself uses counts as free: its containers are replaced.
+case_own_memory() {
+  running; little_memory; edit docker.json 'x["uses"] = "90000.5GiB"'
+  qa up "$SHA2"; worked
+}
+# The database image named in the snapshot was removed from the host since.
+case_rollback_old_postgres() {
+  running; qa snapshot one; qa down
+  edit docker.json 'x["images"] = [i for i in x["images"] if not i.startswith(("postgres", "sha256:live"))]'
+  ANSWER=one qa rollback one; worked
+  calls '^docker pull -q postgres@sha256:cdcd' >/dev/null || note "it did not fetch the database image by digest"
+  if calls '^docker pull -q postgres:'; then note "it pulled the tag the live stack uses"; fi
+}
+case_host_guard() {
+  running; says 'Host guard: none on this server'
+  echo '-A BV-GUARD -i br-eeeeeeeeeeee -j BV-LOG-DROP' > "$B/state/iptables.txt"
+  qa status; worked; says 'does not cover.* bv-qa_lan'
+  python3 -I - "$B/state" <<'PY'
+import json, sys
+nets = json.load(open(sys.argv[1] + "/docker.json"))["networks"]
+open(sys.argv[1] + "/iptables.txt", "w").write("".join("-A BV-GUARD -i br-%s -j BV-LOG-DROP\n" % n["Id"][:12] for n in nets))
+PY
+  qa status; worked; says "covers QA's networks"
+}
 case_vanishing_container() {
   ready
   sed -i "s#^exec#if [ \"\$1\" = inspect ] \\&\\& [ ! -e $B/once ]; then : > $B/once; exit 1; fi\nexec#" "$B/bin/docker"
@@ -495,7 +556,7 @@ init_empty | qa-stack.sh | [ -z "$entries" ] || die | true || die | live_dataset
 init_history | qa-stack.sh | [ -z "$(own_snapshots)" ] || die | true || die | not_new_dataset
 lock | qa-stack.sh | flock -n 9 || die | true || die | two_at_once
 host | qa-stack.sh | guard_host() { | guard_host() { collect_facts; return 0; | mount_equal mount_inside mount_above mount_link mount_volume container_name foreign_project live_in_project network_name port_container port_process subnet_network subnet_route
-config | qa-stack.sh | guard_config() { | guard_config() { return 0; | link_to_live compose_new_service compose_live_path compose_socket compose_host_network compose_privileged compose_port
+config | qa-stack.sh | guard_config() { | guard_config() { return 0; | link_to_live_late compose_new_service compose_live_path compose_socket compose_host_network compose_privileged compose_port
 clean_environment | qa-stack.sh | clean() { env -i | clean() { env | environment
 typed | qa-stack.sh | [ "$answer" = "$1" ] || die | true || die | typed typed_rollback
 rollback_list | qa-stack.sh | [ "$(newer_than "$1")" = "$2" ] || die | true || die | rollback_list_changed
@@ -505,7 +566,11 @@ outside_changed | qa-stack.sh | if [ "$now" != "$OTHERS" ]; then | if false; the
 commit_sha | qa-stack.sh | [[ "$sha" =~ ^$RE_SHA$ ]] || die | true || die | bad_commit
 images_first | qa-stack.sh | \|\| die "there is no $part image | \|\| true "there is no $part image | bad_commit
 older_schema | qa-stack.sh | [ "$newest" -lt "$SCHEMA" ] | false | older_schema
-postgres_tag | qa-stack.sh | if ! dk image inspect "$POSTGRES_TAG" >/dev/null 2>&1; then | if true; then | postgres_tag
+postgres_tag | qa-stack.sh | if ! dk image inspect "$image" >/dev/null 2>&1; then | if true; then | postgres_tag
+folders | qa-stack.sh | guard_folders() { | guard_folders() { return 0; | link_to_live mount_in_qa
+take_down_again | qa-stack.sh |   guard_host\n  guards mine |   collect_facts\n  guards mine | foreign_project_late
+memory | qa-stack.sh | [ "$memory" -ge "$MIN_MEMORY_MB" ] || die | true || die | little_memory little_memory_rollback
+old_postgres | qa-stack.sh | dk image inspect "$POSTGRES_IMAGE" >/dev/null 2>&1 \|\| dk pull | true \|\| dk pull | rollback_old_postgres
 disk | qa-stack.sh | [ "$disk" -ge "$MIN_DISK_MB" ] || die | true || die | little_disk
 unanswered | qa-stack.sh | die "could not get a complete answer | true "could not get a complete answer | docker_down
 g_name | qa_guards.py | if name.startswith(PROJECT + "-"): | if False: | container_name
@@ -525,8 +590,8 @@ g_live_edge | qa_guards.py | if block.overlaps(LIVE_EDGE): | if False: | subnet_
 g_private | qa_guards.py | or not block.is_private | or False | subnet_public
 c_services | qa_guards.py | for key in sorted(set(services) - wanted): | for key in []: | compose_new_service
 c_keys | qa_guards.py | "cap_add", "cap_drop", | "cap_add", "cap_drop", "privileged", "network_mode", | compose_privileged compose_host_network
-c_bind | qa_guards.py | elif relation(os.path.realpath(source), os.path.join(root, "data")) not in ("is", "is inside"): | elif False: | link_to_live compose_live_path compose_socket
-c_bind_links | qa_guards.py | elif relation(os.path.realpath(source), | elif relation(source, | link_to_live
+c_bind | qa_guards.py | elif relation(os.path.realpath(source), os.path.join(root, "data")) not in ("is", "is inside"): | elif False: | link_to_live_late compose_live_path compose_socket
+c_bind_links | qa_guards.py | elif relation(os.path.realpath(source), | elif relation(source, | link_to_live_late
 c_volume | qa_guards.py | if v.get("type") != "bind" or not source.startswith("/"): | if False: | compose_volume
 c_ports | qa_guards.py | if ports != wanted: | if False: | compose_port
 c_caps | qa_guards.py | if extra_caps: | if False: | compose_capability
