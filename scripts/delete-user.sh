@@ -149,3 +149,4 @@ elif [[ -n "$UPLOADS_DIR" ]]; then
 else
   echo "Photos are still on disk. To delete them: rm -rf -- '<uploads dir>/bottles/$USER_ID'"
 fi
+echo "Private catalog entries they added are still in the database. To remove them: catalog-review.sh purge-orphans"

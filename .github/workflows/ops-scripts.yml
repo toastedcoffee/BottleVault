@@ -8,6 +8,13 @@ on:
     paths:
       - 'scripts/ops/**'
       - 'scripts/delete-user.sh'
+      # The catalog review is tested against the schema the API image migrates.
+      - 'scripts/catalog-review.sh'
+      - 'backend/src/main/resources/db/migration/**'
+      - 'backend/src/main/kotlin/db/migration/**'
+      - 'backend/src/main/kotlin/com/bottlevault/common/text/**'
+      - 'backend/src/main/kotlin/com/bottlevault/cli/NormalizeNames.kt'
+      - 'backend/Dockerfile'
       # The log rotation is tested against the web image as built here.
       - 'frontend/Dockerfile'
       - 'frontend/nginx.conf'
@@ -18,6 +25,13 @@ on:
     paths:
       - 'scripts/ops/**'
       - 'scripts/delete-user.sh'
+      # The catalog review is tested against the schema the API image migrates.
+      - 'scripts/catalog-review.sh'
+      - 'backend/src/main/resources/db/migration/**'
+      - 'backend/src/main/kotlin/db/migration/**'
+      - 'backend/src/main/kotlin/com/bottlevault/common/text/**'
+      - 'backend/src/main/kotlin/com/bottlevault/cli/NormalizeNames.kt'
+      - 'backend/Dockerfile'
       # The log rotation is tested against the web image as built here.
       - 'frontend/Dockerfile'
       - 'frontend/nginx.conf'
@@ -45,3 +59,14 @@ jobs:
       # As root, as cron runs it on the host, with the log folder owned by 568.
       - name: Web log rotation loses no line and deletes only old files
         run: sudo bash scripts/ops/test-rotate-web-logs.sh
+
+  # A job of its own: it builds the API image, which the checks above do not need.
+  catalog-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Syntax
+        run: bash -n scripts/catalog-review.sh
+      - name: Reviewing the catalog loses no bottle and shows nobody another user's text
+        run: bash scripts/ops/test-catalog-review.sh
