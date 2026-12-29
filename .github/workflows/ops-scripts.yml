@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2025-2026 toastedcoffee
+name: Ops scripts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ops/**'
+      - '.github/workflows/ops-scripts.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/ops/**'
+      - '.github/workflows/ops-scripts.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Syntax
+        run: for f in scripts/ops/*.sh; do bash -n "$f" || exit 1; done
+      - name: The IP hash contract matches the API's published vectors
+        run: bash scripts/ops/match-ip.sh --self-test
+      - name: The security digest counts what it should
+        run: bash scripts/ops/test-security-digest.sh
