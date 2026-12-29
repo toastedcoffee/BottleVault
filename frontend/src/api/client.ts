@@ -147,6 +147,12 @@ apiClient.interceptors.response.use(
   }
 );
 
+/** The server wants the minimum age confirmed and the current terms accepted first. */
+export function isTermsRequired(err: unknown): boolean {
+  return axios.isAxiosError(err) && err.response?.status === 403 &&
+    (err.response.data as { code?: unknown } | undefined)?.code === 'terms_required';
+}
+
 /**
  * A sentence for the user about a failed API call. Prefers the server's own
  * message; knows the statuses the server and nginx use for limits, where the

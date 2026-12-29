@@ -4,6 +4,8 @@ export interface LoginRequest {
   email: string;
   password: string;
   turnstileToken?: string;
+  /** The terms version on screen when the person ticked the box. */
+  acceptedTermsVersion?: string;
 }
 
 export interface RegisterRequest {
@@ -12,6 +14,8 @@ export interface RegisterRequest {
   displayName?: string;
   inviteCode?: string;
   turnstileToken?: string;
+  /** The terms version on screen when the person ticked the box. */
+  acceptedTermsVersion?: string;
 }
 
 export type RegistrationMode = 'open' | 'invite' | 'closed';
@@ -21,6 +25,9 @@ export interface AuthConfig {
   registrationMode: RegistrationMode;
   turnstileSiteKey?: string | null;
   privacyUrl?: string | null;
+  /** Both present or both absent; absent means this instance asks nobody to accept terms. */
+  termsUrl?: string | null;
+  termsVersion?: string | null;
 }
 
 export interface AuthResponse {

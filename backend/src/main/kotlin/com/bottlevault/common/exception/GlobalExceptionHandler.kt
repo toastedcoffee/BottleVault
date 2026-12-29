@@ -16,7 +16,9 @@ data class ErrorResponse(
     val status: Int,
     val error: String,
     val message: String?,
-    val timestamp: Instant = Instant.now()
+    val timestamp: Instant = Instant.now(),
+    /** Set only where a client has to tell this error from others; left out of the JSON otherwise. */
+    val code: String? = null,
 )
 
 @RestControllerAdvice
@@ -52,7 +54,7 @@ class GlobalExceptionHandler {
     fun handleApi(ex: ApiException): ResponseEntity<ErrorResponse> {
         val response = ResponseEntity.status(ex.status)
         if (ex is RateLimitedException) response.header(HttpHeaders.RETRY_AFTER, ex.retryAfterSeconds.toString())
-        return response.body(ErrorResponse(ex.status.value(), ex.error, ex.message))
+        return response.body(ErrorResponse(ex.status.value(), ex.error, ex.message, code = ex.code))
     }
 
     // A path or query value that doesn't convert (bad enum, malformed UUID, non-number).

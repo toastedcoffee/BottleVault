@@ -75,6 +75,11 @@ app:
     # false = closed), so existing deployments keep their behaviour.
     mode: ${REGISTRATION_MODE:}
     enabled: ${REGISTRATION_ENABLED:true}
+  terms:
+    # Link to the terms of use and the version in force. Both empty: nobody is
+    # asked. One without the other, or a bad value, stops startup.
+    url: ${TERMS_URL:}
+    version: ${TERMS_VERSION:}
   turnstile:
     # Cloudflare Turnstile. Empty site key: no widget, and no verification.
     site-key: ${TURNSTILE_SITE_KEY:}

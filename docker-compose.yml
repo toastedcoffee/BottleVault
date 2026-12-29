@@ -58,6 +58,8 @@ services:
       TURNSTILE_EXPECTED_HOSTNAME: ${TURNSTILE_EXPECTED_HOSTNAME:-}
       IP_HASH_KEY: ${IP_HASH_KEY:-}
       PRIVACY_URL: ${PRIVACY_URL:-}
+      TERMS_URL: ${TERMS_URL:-}
+      TERMS_VERSION: ${TERMS_VERSION:-}
       EGRESS_PROXY: http://egress:3128
       # No tunnel in this file, so nobody may vouch for a visitor's address.
       TRUSTED_PROXY_CIDRS: ""

@@ -8,6 +8,7 @@ import com.bottlevault.common.exception.InvalidInviteException
 import com.bottlevault.common.exception.RateLimitedException
 import com.bottlevault.common.exception.ResourceAlreadyExistsException
 import com.bottlevault.common.exception.ResourceNotFoundException
+import com.bottlevault.common.exception.TermsRequiredException
 import com.bottlevault.common.security.Emails
 import com.bottlevault.common.security.SecurityEvents
 import com.bottlevault.user.dto.ChangePasswordRequest
@@ -33,8 +34,13 @@ class AuthService(
     @Value("\${app.registration.enabled:true}") registrationEnabled: Boolean,
     @Value("\${app.turnstile.site-key:}") private val turnstileSiteKey: String,
     @Value("\${app.security.privacy-url:}") private val privacyUrl: String,
+    @Value("\${app.terms.url:}") termsUrl: String,
+    @Value("\${app.terms.version:}") termsVersion: String,
 ) {
     private val registrationMode = RegistrationMode.resolve(registrationModeSetting, registrationEnabled)
+
+    /** Null when this instance asks nobody to accept terms. */
+    private val terms: Terms? = Terms.resolve(termsUrl, termsVersion)
 
     // A real bcrypt hash of nothing in particular: comparing against it when the
     // email is unknown makes both failure paths take the same time. Built eagerly,
@@ -46,6 +52,8 @@ class AuthService(
         registrationMode = registrationMode.name.lowercase(),
         turnstileSiteKey = turnstileSiteKey.ifBlank { null },
         privacyUrl = privacyUrl.ifBlank { null },
+        termsUrl = terms?.url,
+        termsVersion = terms?.version,
     )
 
     @Transactional
@@ -57,6 +65,12 @@ class AuthService(
             throw AccessDeniedException("Registration is currently disabled")
         }
         val email = Emails.normalize(request.email)
+        // Before the invite, so a refusal uses up no invite, and before the email is
+        // looked up, so it says nothing about who has an account.
+        if (terms != null && request.acceptedTermsVersion != terms.version) {
+            securityEvents.emit("auth.register.failure", email = email, attrs = mapOf("reason" to TERMS_REQUIRED))
+            throw TermsRequiredException()
+        }
         PasswordRules.check(request.password)
 
         // The invite is checked BEFORE whether the email exists: without a valid
@@ -83,6 +97,8 @@ class AuthService(
             passwordHash = passwordEncoder.encode(request.password)!!,
             displayName = request.displayName?.trim()?.ifEmpty { null },
             inviteCodeId = inviteId,
+            termsVersion = terms?.version,
+            termsAcceptedAt = terms?.let { Instant.now() },
         )
         // A concurrent registration of the same email passes existsByEmail too. It
         // gets the same 409 here, and the rollback gives its invite use back.
@@ -96,6 +112,8 @@ class AuthService(
             createdAt = user.createdAt,
             updatedAt = user.updatedAt,
             inviteCodeId = user.inviteCodeId,
+            termsVersion = user.termsVersion,
+            termsAcceptedAt = user.termsAcceptedAt,
         )
         if (inserted == 0) {
             securityEvents.emit("auth.register.failure", email = email, attrs = mapOf("reason" to "email_exists"))
@@ -131,6 +149,7 @@ class AuthService(
             securityEvents.emit("auth.suspended.blocked", userId = user.id)
             throw AccessDeniedException("This account is suspended")
         }
+        if (!hasAcceptedTerms(user)) acceptTermsAtSignIn(user, request.acceptedTermsVersion)
         securityEvents.emit("auth.login.success", userId = user.id)
         return createAuthResponse(user)
     }
@@ -152,8 +171,33 @@ class AuthService(
             securityEvents.emit("auth.suspended.blocked", userId = user.id)
             throw IllegalArgumentException("Invalid or expired refresh token")
         }
+        // Otherwise someone already signed in when the terms change would never be asked.
+        // The app answers this by signing out, and the sign-in then asks.
+        if (!hasAcceptedTerms(user)) {
+            securityEvents.emit("auth.refresh.failure", userId = user.id, attrs = mapOf("reason" to TERMS_REQUIRED))
+            throw IllegalArgumentException("Invalid or expired refresh token")
+        }
 
         return createAuthResponse(user)
+    }
+
+    private fun hasAcceptedTerms(user: User): Boolean = terms == null || user.termsVersion == terms.version
+
+    /**
+     * Stores the acceptance sent with a sign-in, or refuses the sign-in without one.
+     * Called only once the password is known to be right, so it tells nobody else
+     * anything, and it is not a failure for the login throttle.
+     */
+    private fun acceptTermsAtSignIn(user: User, acceptedVersion: String?) {
+        if (terms == null || acceptedVersion != terms.version) {
+            securityEvents.emit("auth.login.failure", userId = user.id, attrs = mapOf("reason" to TERMS_REQUIRED))
+            throw TermsRequiredException()
+        }
+        if (userRepository.acceptTerms(user.id!!, terms.version, Instant.now()) == 0) {
+            // Suspended since the check above.
+            securityEvents.emit("auth.suspended.blocked", userId = user.id)
+            throw AccessDeniedException("This account is suspended")
+        }
     }
 
     /** Revokes the presented refresh session. Idempotent — unknown tokens are ignored. */
@@ -214,5 +258,9 @@ class AuthService(
                 measurementUnit = user.measurementUnit
             )
         )
+    }
+
+    private companion object {
+        const val TERMS_REQUIRED = "terms_required"
     }
 }

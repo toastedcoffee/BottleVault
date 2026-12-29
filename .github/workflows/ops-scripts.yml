@@ -19,6 +19,9 @@ on:
       - 'frontend/Dockerfile'
       - 'frontend/nginx.conf'
       - 'frontend/nginx/**'
+      # The country count relies on the app's routes and public API paths.
+      - 'frontend/src/App.tsx'
+      - 'backend/src/main/kotlin/com/bottlevault/config/SecurityConfig.kt'
       - '.github/workflows/ops-scripts.yml'
   pull_request:
     branches: [main]
@@ -36,6 +39,9 @@ on:
       - 'frontend/Dockerfile'
       - 'frontend/nginx.conf'
       - 'frontend/nginx/**'
+      # The country count relies on the app's routes and public API paths.
+      - 'frontend/src/App.tsx'
+      - 'backend/src/main/kotlin/com/bottlevault/config/SecurityConfig.kt'
       - '.github/workflows/ops-scripts.yml'
   workflow_dispatch:
 
@@ -59,6 +65,9 @@ jobs:
       # As root, as cron runs it on the host, with the log folder owned by 568.
       - name: Web log rotation loses no line and deletes only old files
         run: sudo bash scripts/ops/test-rotate-web-logs.sh
+      # With mawk, which the test requires: the server's awk may be that one.
+      - name: Requests per country are counted once, from the web image's own log lines
+        run: sudo bash scripts/ops/test-count-web-countries.sh
 
   # A job of its own: it builds the API image, which the checks above do not need.
   catalog-review:
