@@ -1261,3 +1261,170 @@ Two things decide whether the stack comes back:
    `docker network rm` from step 7 and deploy again. The old images run as root
    and can still write the `568`-owned directories. Roll the snapshot back only
    if data was written that you need to discard (§6).
+
+---
+
+## 11. Security operations
+
+Day-to-day operation of a deployment that strangers can sign up to. Commands run
+on the Docker host as root.
+
+### Put the scripts on the host
+
+There is no git clone on the server, so copy the scripts into a directory of
+their own: owned by root, mode `0700`, and mounted by no container, by the same
+rules as the host guard (§9.1). The commands in this section are run from that
+directory, which keeps the repository's `scripts/` layout.
+
+```bash
+cd /mnt/<pool>/configs/bottlevault-ops       # your root-only directory
+mkdir -p scripts/ops
+for f in invite.sh suspend-user.sh revoke-sessions.sh delete-user.sh reset-password.sh \
+         ops/match-ip.sh ops/nightly-pg-dump.sh ops/security-digest.sh; do
+  curl -fsSLo "scripts/$f.new" "https://raw.githubusercontent.com/toastedcoffee/BottleVault/<commit-sha>/scripts/$f"
+done
+sha256sum scripts/*.new scripts/ops/*.new
+```
+
+Compare each checksum with the same file from a checkout of that commit
+(`git show <commit-sha>:scripts/invite.sh | sha256sum`, and so on). Only when
+all match, put them in place:
+
+```bash
+for f in scripts/*.new scripts/ops/*.new; do
+  chown root:root "$f" && chmod 0700 "$f" && mv -f "$f" "${f%.new}"
+done
+```
+
+### Accounts
+
+| Situation | Do this |
+|---|---|
+| Invite someone | `bash scripts/invite.sh create --email user@example.com --base-url https://cellar.example.com` prints a code and a link, once (one use, valid 14 days). Send the link yourself |
+| See or withdraw invites | `bash scripts/invite.sh list [--all]` · `bash scripts/invite.sh revoke <id-prefix>` |
+| An account misbehaves | `bash scripts/suspend-user.sh user@example.com --reason "…"`: sign-in and token refresh are blocked, sessions end, and open tabs lose access within a minute. `bash scripts/suspend-user.sh --undo user@example.com` restores it |
+| Sign one account out everywhere | `bash scripts/revoke-sessions.sh user@example.com` (takes up to 15 minutes) |
+| Sign **everyone** out now | `bash scripts/revoke-sessions.sh --all` (asks you to type `ALL SESSIONS`), then rotate `JWT_SECRET` (below). The rotation is what cuts off access tokens at once |
+| Someone is locked out | `bash scripts/reset-password.sh user@example.com`: give the address in lower case. It asks for the new password twice and ends their sessions. The first run pulls `httpd:alpine` |
+| Delete an account and its photos | `bash scripts/delete-user.sh user@example.com --uploads-dir /mnt/<pool>/configs/stacks/bottlevault/data/uploads` asks you to retype the address. Without `--uploads-dir` the photos stay on disk |
+
+Deleting an account does not remove everything that relates to it: the invite
+bound to their address keeps that address, brands and products they added stay
+in the database (private ones visible to nobody), and copies remain in logs,
+dumps and snapshots until those expire.
+
+### Rotating secrets
+
+Generate new values with `openssl rand -base64 48`. "Redeploy" means updating
+the stack in Dockge, which recreates the containers whose settings changed; the
+API takes up to a minute to come back.
+
+| Secret | How | Effect on users |
+|---|---|---|
+| `JWT_SECRET` | New value in the stack env; redeploy | No sign-out: the app fetches a new access token |
+| Database password | `docker exec -it bottlevault-db psql -U bottlevault -d bottlevault`, then `\password bottlevault`; set `DB_PASSWORD` in the stack env; redeploy. Changing the variable alone does not change the password | A short outage: the database restarts too |
+| Tunnel token | Zero Trust → Networks → Tunnels → the tunnel → refresh the token (or create a replacement tunnel); set `TUNNEL_TOKEN`; redeploy | Seconds of downtime |
+| Turnstile secret | Cloudflare → Turnstile → the widget → rotate the secret; set `TURNSTILE_SECRET_KEY`; redeploy | A short API restart |
+| `IP_HASH_KEY` | New value; redeploy | A short API restart. Hashes in older security-log lines no longer match new ones |
+
+### Emergency switches
+
+1. **Lockdown.** Zero Trust → Access → Applications → the app → Policies: change
+   the policy from *Bypass / Everyone* to *Allow / Emails: (your address)*. Only
+   you can reach the app; everyone else gets Cloudflare's sign-in page. Reverse
+   it the same way. Takes effect within seconds.
+2. **Maintenance mode, only if the maintenance Worker is deployed.** Check first:
+   Cloudflare → Workers & Pages shows the Worker, and its route covers your app's
+   hostname.
+   - *Deployed:* set its KV flag
+     ([`edge/maintenance-worker/README.md`](edge/maintenance-worker/README.md))
+     for a "back shortly" page and a JSON 503 from the API.
+   - *Not deployed:* there is no maintenance page. Lock down (switch 1) to shut
+     everyone else out, or stop only the API to freeze all changes to data:
+     `docker stop bottlevault-api`, later `docker start bottlevault-api`. The web
+     container keeps serving, and the app shows its "unavailable" banner. Do not
+     restart or redeploy the web container while the API is stopped: nginx does
+     not start when it cannot resolve the API.
+3. **Stop the stack.** Last resort; the tunnel goes down with it.
+
+### Before you restart anything during an incident
+
+Copy the evidence first. Redeploying recreates containers, and a recreated
+container loses its `docker logs` output.
+
+```bash
+STACK=/mnt/<pool>/configs/stacks/bottlevault
+d=/root/incident-$(date +%Y%m%d-%H%M)
+mkdir -m 700 "$d" && cd "$d"
+cp -a "$STACK/data/logs/api" api-logs
+cp -a "$STACK/data/logs/nginx" nginx-logs
+for c in bottlevault-api bottlevault-web bottlevault-db bottlevault-egress bottlevault-tunnel; do
+  docker logs "$c" > "$c.log" 2>&1
+done
+journalctl -k --since "48 hours ago" | grep bv-guard-drop > guard-drops.log
+```
+
+These copies can contain personal data, including email addresses. Delete them
+when the incident is closed. To restore a snapshot, see §6.
+
+### Reading the security log
+
+`security.log` (today) and `security.YYYY-MM-DD.log` are in
+`<stack>/data/logs/api` (or your `API_LOG_PATH`), kept 30 days and capped at
+500 MB. Each line is one JSON object with `ts` and `type`, and when known
+`ipHash`, `emailHash`, `userId` and `attrs`. It holds no IP address, email
+address, password, token or invite code.
+
+```bash
+LOGS=/mnt/<pool>/configs/stacks/bottlevault/data/logs/api
+# What happened today, by type
+grep -o '"type":"[^"]*"' "$LOGS/security.log" | sort | uniq -c | sort -rn
+# Everything from one hashed source
+grep '"ipHash":"1da31e563f8f6fb1"' "$LOGS"/security*.log
+```
+
+`bash scripts/ops/security-digest.sh --logs "$LOGS"` summarizes the last 24
+hours: these events, host guard drops and egress proxy refusals.
+
+**Is this address in the log?** When you have an address from elsewhere (for
+example, Cloudflare → Security → Events shows the address of a blocked request):
+
+```bash
+bash scripts/ops/match-ip.sh 203.0.113.7 --logs "$LOGS"
+```
+
+It computes the hash the API would (IPv6 per /64) with the running API's
+`IP_HASH_KEY`, without printing the key.
+
+| Event type | Meaning | Attributes and detail |
+|---|---|---|
+| `auth.login.success` / `auth.login.failure` | Sign-in | `reason` on a failure: `bad_credentials`, `throttled` (too many failures for that account), `turnstile` (with `detail`) |
+| `auth.register.success` / `auth.register.failure` | Registration | `inviteId` when an invite was used; `reason` on a failure: `closed`, `invite_invalid`, `email_exists`, `turnstile` (with `detail`) |
+| `auth.refresh.failure` | An unknown, used or expired refresh token was presented | |
+| `auth.suspended.blocked` | A suspended account tried to sign in or refresh | |
+| `ratelimit.tripped` | A limit in the API refused a request | `bucket`. Per address, logged once per window: `/api/auth/login`, `register`, `refresh`, `logout`, `config`, or `/api/auth/*`. Per user, every refusal: `catalog-creates`, `barcode-claims`, `catalog-suggests`, `uploads`, `barcode-external` |
+| `turnstile.unavailable` | Cloudflare could not be reached to check a visitor; the request was refused | |
+| `quota.exceeded` | A user hit a quota | `kind`: `bottles`, `image_storage` |
+| `upload.rejected` | A photo was refused | `status`: 413, 415, 422 |
+| `barcode.provider.capped` | A provider's daily cap was reached, so it was skipped | `provider`: `upcitemdb`, `openfoodfacts`, `barcodelookup` |
+
+Requests refused before they reach the API are not in this log. nginx's own rate
+limits show as `429` in its access log and as `limiting requests` in its error
+log; Cloudflare's blocks show under Security → Events.
+
+### Scheduled jobs
+
+TrueNAS → System → Advanced Settings → Cron Jobs, run as `root`. Leave "Hide
+Standard Output" and "Hide Standard Error" unchecked, so that output is emailed
+(§9.2).
+
+| Job | Schedule | Command |
+|---|---|---|
+| Nightly database dump | daily 03:30 | `bash <ops dir>/scripts/ops/nightly-pg-dump.sh <dump dir> 14` (silent unless it fails) |
+| Security digest | daily 07:00 | `bash <ops dir>/scripts/ops/security-digest.sh --logs <stack>/data/logs/api --datasets <pool>/configs/stacks/bottlevault` |
+| Host guard | every minute | see §9 |
+
+The dump holds the database, not the photos, and stays on the same machine: it
+is not an off-site backup. `<dump dir>` holds every account's email address and
+password hash, so make it a root-only directory that no container mounts. The
+job keeps its own dumps for 14 days.
