@@ -9,8 +9,11 @@ import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
+import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.nio.file.Paths
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 
 /**
@@ -19,15 +22,20 @@ import java.util.UUID
  * recorded `image_bytes`.
  *
  * Idempotent, and it never loses a photo: the new JPEG is written and the row
- * updated before the original is deleted. A photo that cannot be processed
- * keeps its original file and gets its current size recorded, so it counts
- * toward the owner's quota and is never retried. A photo skipped only because
- * the processor was busy is left as it was and tried again on the next start.
+ * updated before the original is deleted. A photo that is read but cannot be
+ * decoded or processed keeps its original file and gets its current size
+ * recorded, so it counts toward the owner's quota and is never retried. A photo
+ * skipped only because the processor was busy is left as it was and tried again
+ * on the next start.
  *
- * So is a photo whose file is missing, which usually means the uploads folder is
- * mounted wrongly: `image_bytes` stays null, so it takes no quota until a later
- * start finds the file. A path that leads outside the uploads folder is never
- * read; it is recorded as 0 bytes and not retried.
+ * So is a photo whose file is missing or cannot be read, which usually means the
+ * uploads folder is mounted wrongly or has the wrong ownership or permissions,
+ * and one whose new copy cannot be written: `image_bytes` stays null, so it
+ * takes no quota until a later start succeeds. A path that leads outside the
+ * uploads folder is never read; it is recorded as 0 bytes and not retried.
+ *
+ * Warnings carry the exception type, never its text: a file system exception's
+ * message is the full path, which holds the owner's user id.
  */
 @Component
 class LegacyImageReprocessor(
@@ -48,7 +56,7 @@ class LegacyImageReprocessor(
     fun startInBackground() {
         Thread({
             runCatching { reprocessLegacyImages() }
-                .onFailure { log.warn("Reprocessing photos uploaded before photo processing stopped: {}", it.toString()) }
+                .onFailure { log.warn("Reprocessing photos uploaded before photo processing stopped: {}", it.javaClass.simpleName) }
         }, "legacy-photo-reprocessor").apply { isDaemon = true }.start()
     }
 
@@ -57,13 +65,15 @@ class LegacyImageReprocessor(
         if (ids.isEmpty()) return
         var done = 0
         var missing = 0
+        var unreadable = 0
         for (id in ids) {
             val outcome = runCatching { reprocess(id) }
-                .onFailure { log.warn("Could not reprocess the photo of bottle {}: {}", id, it.toString()) }
+                .onFailure { log.warn("Could not reprocess the photo of bottle {}: {}", id, it.javaClass.simpleName) }
                 .getOrDefault(Outcome.NOT_REENCODED)
             when (outcome) {
                 Outcome.REENCODED -> done++
                 Outcome.FILE_MISSING -> missing++
+                Outcome.FILE_UNREADABLE -> unreadable++
                 Outcome.NOT_REENCODED -> {}
             }
         }
@@ -73,6 +83,13 @@ class LegacyImageReprocessor(
                 "{} photos uploaded before photo processing have no file and will be tried again on the " +
                     "next start. Check that the uploads folder is mounted correctly.",
                 missing,
+            )
+        }
+        if (unreadable > 0) {
+            log.warn(
+                "{} photos uploaded before photo processing could not be read and will be tried again on the " +
+                    "next start. Check the ownership and permissions of the uploads folder.",
+                unreadable,
             )
         }
     }
@@ -89,15 +106,25 @@ class LegacyImageReprocessor(
             record(id, relative, newPath = null, bytes = 0)
             return Outcome.NOT_REENCODED
         }
-        if (!Files.isRegularFile(original)) return Outcome.FILE_MISSING
+
+        // Not Files.isRegularFile: it also answers false when permission is denied.
+        val source = try {
+            if (!Files.readAttributes(original, BasicFileAttributes::class.java).isRegularFile) return Outcome.FILE_MISSING
+            Files.readAllBytes(original)
+        } catch (e: NoSuchFileException) {
+            return Outcome.FILE_MISSING
+        } catch (e: IOException) {
+            log.warn("Photo of bottle {} could not be read and will be tried again: {}", id, e.javaClass.simpleName)
+            return Outcome.FILE_UNREADABLE
+        }
 
         val processed = try {
-            imageProcessor.process(Files.readAllBytes(original))
+            imageProcessor.process(source)
         } catch (busy: RateLimitedException) {
             throw busy // not the photo's fault: leave it for the next start
         } catch (e: Exception) {
-            log.warn("Photo of bottle {} could not be re-encoded and is kept as it is: {}", id, e.message)
-            record(id, relative, newPath = null, bytes = Files.size(original))
+            log.warn("Photo of bottle {} could not be re-encoded and is kept as it is: {}", id, e.javaClass.simpleName)
+            record(id, relative, newPath = null, bytes = source.size.toLong())
             return Outcome.NOT_REENCODED
         }
 
@@ -126,5 +153,5 @@ class LegacyImageReprocessor(
             }
         } ?: false
 
-    private enum class Outcome { REENCODED, NOT_REENCODED, FILE_MISSING }
+    private enum class Outcome { REENCODED, NOT_REENCODED, FILE_MISSING, FILE_UNREADABLE }
 }
