@@ -662,6 +662,21 @@ SQL
   same "a database before V14" 1 "$STATUS"
   has "a database before V14: says so" 'migration V14'
 
+  # The connection breaks after the server committed: a docker that does the work of
+  # the applying call and then fails, as a killed docker exec would.
+  mkdir "$WORK/bin"
+  cat >"$WORK/bin/docker" <<SH
+#!/usr/bin/env bash
+"$(command -v docker)" "\$@"; status=\$?
+for arg in "\$@"; do case "\$arg" in plan=?*) exit 137 ;; esac; done
+exit "\$status"
+SH
+  chmod +x "$WORK/bin/docker"
+  PATH="$WORK/bin:$PATH" run rename "$(id b1)" 'Committed'
+  same "a connection lost after the commit is an error" "1 Committed|committed|APPROVED|00" "$STATUS $(brand b1)"
+  has "it says the outcome is unknown" 'may or may not have been done'
+  hasnt "it does not claim that nothing changed" 'Nothing changed'
+
   wrong() { OUT=$(bash "$SCRIPT" "${@:2}" 2>&1 </dev/null); same "usage: $1" 2 $?; }
   wrong "no command"
   wrong "an unknown command" delete "$(id b1)"

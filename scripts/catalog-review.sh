@@ -744,8 +744,10 @@ SQL
 
 # --- Talking to the database --------------------------------------------------------
 # Runs the functions above plus the SQL on standard input. Prints psql's output; on
-# failure prints the reason and returns 1. An error's DETAIL can hold raw user
-# text, so only its first line is shown (VERBOSITY terse), without control characters.
+# failure prints the reason and returns 3 if the database refused, which also means it
+# rolled back, or 1 if no answer came, which proves nothing. An error's DETAIL can hold
+# raw user text, so only its first line is shown (VERBOSITY terse), without control
+# characters.
 review_sql() {
   local status=0
   { sql_functions; cat; } | docker exec -i -e PGCLIENTENCODING=UTF8 "$DB_CONTAINER" \
@@ -756,7 +758,8 @@ review_sql() {
     else
       LC_ALL=C tr -d '\000-\011\013-\037\177' <"$ERRORS" | sed -E 's/^psql:[^ ]* //; s/^ERROR: +(Refused: )/\1/' >&2
     fi
-    return 1
+    # 3 is psql's own code for an error in a script under ON_ERROR_STOP.
+    if [ "$status" -eq 3 ]; then return 3; else return 1; fi
   fi
 }
 
@@ -790,7 +793,7 @@ Check that it is the API's container (set API_CONTAINER) and that its image is f
 # read_only FUNCTION_CALL [psql options]
 read_only() {
   local call=$1; shift
-  review_sql "$@" <<SQL
+  review_sql "$@" <<SQL || exit 1
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SELECT pg_temp.$call \g /dev/null
 SELECT line FROM pg_temp.review_out ORDER BY n;
@@ -800,7 +803,7 @@ SQL
 
 # change COMMAND "ID..." [A] [B] — preview, ask, then one transaction per id
 change() {
-  local op=$1 ids=$2 a=${3:-} b=${4:-} out line id i=0 plans=() answer
+  local op=$1 ids=$2 a=${3:-} b=${4:-} out line id i=0 plans=() answer failed
   out=$(review_sql -v "op=$op" -v "ids=$ids" -v "a=$a" -v "b=$b" <<'SQL'
 BEGIN ISOLATION LEVEL READ COMMITTED;
 SELECT pg_temp.run(:'op', :'ids', :'a', :'b', '') \g /dev/null
@@ -825,12 +828,19 @@ SQL
   fi
 
   for id in $ids; do
-    review_sql -v "op=$op" -v "id=$id" -v "a=$a" -v "b=$b" -v "plan=${plans[$i]}" <<'SQL' \
-      || die "$([ "$i" -eq 0 ] && echo "Nothing changed." || echo "Stopped at $id: it and what follows it did not change; the $i before it are done.")"
+    failed=0
+    review_sql -v "op=$op" -v "id=$id" -v "a=$a" -v "b=$b" -v "plan=${plans[$i]}" <<'SQL' || failed=$?
 BEGIN ISOLATION LEVEL READ COMMITTED;
 SELECT pg_temp.run(:'op', :'id', :'a', :'b', :'plan') \g /dev/null
 COMMIT;
 SQL
+    if [ "$failed" -eq 3 ] && [ "$i" -eq 0 ]; then
+      die "Nothing changed."
+    elif [ "$failed" -eq 3 ]; then
+      die "Stopped at $id: it and what follows it did not change; the $i before it are done."
+    elif [ "$failed" -ne 0 ]; then
+      die "No answer came from the database, so $id may or may not have been done. Check with list or find before you go on. The $i before it are done, what follows it is not."
+    fi
     i=$((i + 1))
   done
   echo "Done."
