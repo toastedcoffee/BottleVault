@@ -364,14 +364,43 @@ not survive the restore holding post-migration data:
 zfs list -r -t snapshot <pool>/configs/stacks/bottlevault
 ```
 
-Or, from a logical dump:
+Or, from a logical dump, the `.sql` file made in §4. **Do not load it into the
+live database:** if a migration has run since the dump, some of the file's drops
+fail, `psql` carries on and exits successfully, and you are left with a mix of
+old and new. Load it into a new database and swap the names instead. Lock the app
+to yourself first (§11, emergency switch 1), then, on the Docker host as root:
 
 ```bash
-docker compose -f docker-compose.prod.yml stop backend  # stop writers
-docker exec -i bottlevault-db psql -U bottlevault -d bottlevault \
-  < bottlevault-YYYYMMDD-HHMM.sql
-docker compose -f docker-compose.prod.yml start backend
+DUMP=/path/to/bottlevault-YYYYMMDD-HHMM.sql
+docker stop bottlevault-api     # do not restart the web container while it is stopped
 ```
+
+Paste this as one command. It refuses a file that was cut short, and the names
+change only if the whole file loaded:
+
+```bash
+tail -n 10 "$DUMP" | grep -q 'database dump complete' &&
+docker exec bottlevault-db createdb -U bottlevault -T template0 bottlevault_restore &&
+docker exec -i bottlevault-db psql -q -U bottlevault -d bottlevault_restore -v ON_ERROR_STOP=1 --single-transaction -f - < "$DUMP" > /dev/null &&
+docker exec bottlevault-db psql -U bottlevault -d postgres -v ON_ERROR_STOP=1 -c \
+  "ALTER DATABASE bottlevault RENAME TO bottlevault_old; ALTER DATABASE bottlevault_restore RENAME TO bottlevault;" &&
+echo SWAPPED || echo "NOT SWAPPED: the live database is unchanged"
+```
+
+After `NOT SWAPPED`, see step 4 of "Restoring a nightly dump" below. If no error
+was printed, the file is cut short: do not use it, and run
+`docker start bottlevault-api`. After `SWAPPED`, print the restored schema version
+and the one it replaced:
+
+```bash
+for db in bottlevault bottlevault_old; do
+  echo "$db schema: V$(docker exec bottlevault-db psql -U bottlevault -d $db -tAc "select version from flyway_schema_history where success order by installed_rank desc limit 1")"
+done
+```
+
+Then follow steps 2, 5, 6 and 7 of "Restoring a nightly dump", setting `OPS`,
+`DUMPS` and `UPLOADS` first as that section shows. The two lines above are the
+`schema:` lines step 2 compares. Like a nightly dump, the file holds no photos.
 
 Rolling back the app image **below** the current schema version is not safe if a
 migration has since run — restore the matching data snapshot too.
