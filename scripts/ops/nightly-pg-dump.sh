@@ -43,5 +43,7 @@ if ! docker exec -i "$DB_CONTAINER" pg_restore --list < "$TMP" > /dev/null; then
   exit 1
 fi
 mv "$TMP" "$OUT"
-# The pattern matches the names written above and nothing else.
-find "$DIR" -maxdepth 1 -type f -name 'bottlevault-????????-????.dump' -mtime +"$KEEP" -delete
+# The patterns match the names written above and nothing else. A .partial file
+# is left behind only when a run was killed (power loss), before the trap ran.
+find "$DIR" -maxdepth 1 -type f \( -name 'bottlevault-????????-????.dump' \
+  -o -name '.bottlevault-????????-????.dump.partial' \) -mtime +"$KEEP" -delete
