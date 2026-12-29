@@ -615,6 +615,30 @@ case_shim_passes() {
   shim logs --since 24h bv-qa-api; calls "^docker logs --since 24h $API_ID$" >/dev/null || note "logs: $OUT"
   shim kill --signal=USR1 bv-qa-api; calls "^docker kill --signal=USR1 $API_ID$" >/dev/null || note "kill: $OUT"
 }
+# ops_run EXTRA: run_ops of qa-checks.sh by itself, with a script that calls docker.
+ops_run() {
+  local d
+  d=$(mktemp -d "$B/ops.XXXXXX"); mkdir -p "$d/root/stack" "$d/tmp"
+  # shellcheck disable=SC2016  # the ops script expands it
+  echo 'docker logs "$API_CONTAINER"' > "$d/x.sh"; : > "$B/state/calls.log"
+  OUT=$(PATH=$B/bin:$PATH HERE=$B/tools ROOT=$d/root TMP=$d/tmp EXTRA=$1 OPS=$d API_ID=$API_ID bash -c '
+    set -euo pipefail
+    die() { echo "$*"; exit 1; }; clean() { env -i PATH="$PATH" "$@"; }
+    collect_facts() { :; }; guards() { echo "$API_ID bv-qa-api api running"; }
+    . "$HERE/qa-checks.sh"
+    ops_path() { echo "$OPS/$1"; }
+    eval "$EXTRA"
+    run_ops x.sh' 2>&1); RC=$?
+}
+case_ops_filtered() {
+  running
+  ops_run ''; calls "^docker logs $API_ID$" >/dev/null || note "the filter was not used: $OUT"
+  # Not executable, as on a noexec mount: bash would take the real docker.
+  ops_run 'chmod() { :; }'
+  [ "$RC" = 1 ] || note "it ran without the filter: $OUT"
+  grep -q 'programs cannot run from' <<<"$OUT" || note "another reason: $OUT"
+  if calls '^docker '; then note "the real docker was called"; fi
+}
 case_shim_live() {
   shim_refused "not QA's" exec -i bottlevault-db psql
   shim_refused "not QA's" inspect --type container -f x bottlevault-db
@@ -726,6 +750,7 @@ s_command | qa_shim.py | else:\n        refuse(command) | else:\n        i = 0 |
 s_signal | qa_shim.py | if "--signal" not in seen: | if False: | shim_kill
 s_needed | qa_shim.py | for need in sorted(RUN_NEEDED - set(seen)): | for need in []: | shim_run
 s_image | qa_shim.py | if rest[i] != image: | if False: | shim_run
+s_used | qa-checks.sh | [ "$found" = "$shim/docker" ] \|\| die | true \|\| die | ops_filtered
 s_two | qa_shim.py | if command != "exec" and len(rest) != i + 1: | if False: | shim_two
 c_configs | qa_guards.py | if set(k for k, v in item.items() if v) - {"name", "content"}: | if False: | compose_project_file
 LIST

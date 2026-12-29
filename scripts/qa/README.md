@@ -138,7 +138,8 @@ in, and stays so after a crash or another `up`:
   can answer it.
 - Only the server itself can open the site. `--lan` opens it to your home network.
 
-`seed` and `test` refuse while the data is there. `rollback before-load` removes it
+Messages that may name people go to a file in the dataset, not to the screen. What
+`logs` prints can name them too, so do not share it. `seed` and `test` refuse while the data is there. `rollback before-load` removes it
 and opens QA again. Delete the dump file too.
 
 ## What keeps it away from the live stack

@@ -53,21 +53,28 @@ live_names_in() { grep -nE 'bottlevault-(db|api|web|egress|tunnel)' "$1" | grep 
 # run_ops SCRIPT ARGUMENTS...: with every container name set to QA's, and with a
 # `docker` in front of the real one that knows no other container.
 run_ops() {
-  local script=$1 real id name allow=()
+  local script=$1 real id name shim found allow=()
   shift
   [ -z "$(live_names_in "$(ops_path "$script")")" ] || die "$script names a live container. Not run"
   real=$(command -v docker)
   collect_facts
   guards mine --facts "$TMP/facts" containers > "$TMP/mine.ops"
   while read -r id name _ <&3; do allow+=("$name=$id"); done 3< "$TMP/mine.ops"
-  mkdir -p "$TMP/shim"
-  {
-    printf '#!/bin/sh\nexec python3 -I %q %q' "$HERE/qa_shim.py" "$real"
-    printf ' %q' "${allow[@]}"
-    printf ' -- "$@"\n'
-  } > "$TMP/shim/docker"
-  chmod 700 "$TMP/shim/docker"
-  clean PATH="$TMP/shim:$PATH" TMPDIR="$TMP" DB_CONTAINER=bv-qa-db API_CONTAINER=bv-qa-api \
+  # Where a folder is mounted noexec, bash passes over the filter without a word and
+  # takes the real docker. So ask bash which one it would run.
+  for shim in "$TMP/shim" "$ROOT/stack/shim"; do
+    mkdir -p "$shim"
+    {
+      printf '#!/bin/sh\nexec python3 -I %q %q' "$HERE/qa_shim.py" "$real"
+      printf ' %q' "${allow[@]}"
+      printf ' -- "$@"\n'
+    } > "$shim/docker"
+    chmod 700 "$shim/docker"
+    found=$(clean PATH="$shim:$PATH" bash -c 'command -v docker') || found=""
+    [ "$found" != "$shim/docker" ] || break
+  done
+  [ "$found" = "$shim/docker" ] || die "programs cannot run from $TMP or $ROOT, so nothing would keep $script away from the live stack. Not run"
+  clean PATH="$shim:$PATH" TMPDIR="$TMP" DB_CONTAINER=bv-qa-db API_CONTAINER=bv-qa-api \
     WEB_CONTAINER=bv-qa-web EGRESS_CONTAINER=bv-qa-egress bash "$(ops_path "$script")" "$@"
 }
 
@@ -216,12 +223,12 @@ swap_database() { # FILE
   dk stop "$api" >/dev/null || die "could not stop the API"
   dk exec "$db" dropdb -U bottlevault --if-exists bottlevault_restore 2>/dev/null || die "could not remove an earlier attempt"
   dk exec "$db" createdb -U bottlevault -T template0 bottlevault_restore || die "could not make a new database"
-  dk exec -i "$db" pg_restore -U bottlevault -d bottlevault_restore --no-owner --single-transaction < "$1" \
-    || die "the dump could not be restored"
+  dk exec -i "$db" pg_restore -U bottlevault -d bottlevault_restore --no-owner --single-transaction < "$1" 2>> "$ROOT/stack/$PRIVATE" \
+    || { say_private >&2; die "the dump could not be restored"; }
   dumped=$(sql bottlevault_restore <<<"select version from flyway_schema_history where success order by installed_rank desc limit 1")
   known=$(image_schema "$COMMIT")
   [ -n "$dumped" ] || die "the dump is not a BottleVault database"
-  [ "$dumped" -le "$known" ] || die "the dump is at V$dumped and this commit only knows V$known. Run up with a newer commit, then load-dump again"
+  [ "$dumped" -le "$known" ] || die "the dump is at V$dumped and this commit only knows V$known. First run: rollback before-load. Then up with a newer commit, then load-dump again"
   column_queries bottlevault_restore > "$TMP/queries"
   sql bottlevault_restore < "$TMP/queries" > "$TMP/before"
   say "In the dump, V$dumped: $(row_counts bottlevault_restore)"
@@ -486,10 +493,13 @@ t_invites() {
   register invited@example.com
   out=$(run_ops invite.sh create --email revoked@example.com)
   id=$(sed -n 's/^Invite \([0-9a-f]*\) .*/\1/p' <<<"$out")
-  run_ops invite.sh list | grep -q "^$id .*active" || die "the new invite is not in the list"
+  # Captured first: `| grep -q` would end the pipe early, which counts as a failure.
+  out=$out$'\n'$(run_ops invite.sh list)
+  grep -q "^$id .*active" <<<"$out" || die "the new invite is not in the list"
   run_ops invite.sh revoke "$id"
   if client register --email revoked@example.com <<<"$(sed -n 's/^ *Code: //p' <<<"$out")"; then die "a revoked invite still works"; fi
-  run_ops invite.sh list --all | grep "^$id " | grep -q revoked || die "the invite is not shown as revoked"
+  out=$(run_ops invite.sh list --all)
+  grep -q "^$id .*revoked" <<<"$out" || die "the invite is not shown as revoked"
 }
 t_suspend() {
   local who
@@ -526,10 +536,11 @@ t_countries() {
   local dir=$ROOT/data/logs/nginx file yesterday=$TMP/log-yesterday
   needs_script ops/count-web-countries.sh
   # Finished days only are counted, so today's lines are dated back by a day.
+  # Days are UTC days, in the log and in the script.
   mkdir "$yesterday"
   file=$(compgen -G "$dir/access-????????-??????.log" | head -n 1)
   [ -n "$file" ] || skip "there is no rotated log to count"
-  sed -E "s/^\[[0-9-]{10}/[$(date -d yesterday +%F)/" "$file" > "$yesterday/access.log"
+  sed -E "s/^\[[0-9-]{10}/[$(date -u -d yesterday +%F)/" "$file" > "$yesterday/access.log"
   run_ops ops/count-web-countries.sh "$yesterday" "$TMP/countries.tsv"
   awk -F'\t' 'NR > 1 {n += $3 + $4 + $5} END {exit !n}' "$TMP/countries.tsv" || die "it counted nothing"
 }
@@ -569,7 +580,8 @@ t_catalog() {
   run_ops catalog-review.sh approve "$brand" "$product" --yes
   [ "$(ask "SELECT status FROM products WHERE id = '$product'")" = APPROVED ] || die "the product is not approved"
   run_ops catalog-review.sh rename "$brand" 'QA Corrected' --yes
-  run_ops catalog-review.sh find 'qa corrected' | grep -Fq "$brand" || die "the renamed brand is not found"
+  out=$(run_ops catalog-review.sh find 'qa corrected')
+  grep -Fq "$brand" <<<"$out" || die "the renamed brand is not found"
 }
 t_delete() {
   local who id users photos

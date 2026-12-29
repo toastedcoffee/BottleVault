@@ -50,6 +50,7 @@ cleanup() {
   docker rm -fv "${STANDIN[@]}" bv-qa-db >/dev/null 2>&1
   docker network rm bvqa-standin >/dev/null 2>&1
   if [ "$REAL_ZFS" = 1 ]; then zpool destroy "$POOL"; fi
+  if mountpoint -q "$BASE/noexec"; then umount "$BASE/noexec"; fi
   rm -rf "$BASE"
 }
 trap cleanup EXIT
@@ -222,7 +223,10 @@ part_checks() {
   check "the passwords are readable by root only" [ "$(stat -c '%a %u' "$ROOT/stack/accounts.json")" = "600 0" ]
   check "no address or password was printed" not grep -Eq '@example|"password"' <<<"$OUT"
   before=$(counts; sha256sum "$ROOT/stack/accounts.json")
-  does "test" "" test
+  # As on a server whose /tmp does not let programs run.
+  mkdir -p "$BASE/noexec"; mount -t tmpfs -o noexec,mode=700 none "$BASE/noexec"
+  TMPDIR=$BASE/noexec does "test" "" test
+  umount "$BASE/noexec"
   report=$(report_file)
   check "the report ends well" grep -q '^RESULT: nothing failed' "$report"
   # The two that need something this machine may not have.
@@ -334,7 +338,25 @@ part_sealed() {
   check "QA is open again" [ "$(docker inspect --format '{{(index (index .HostConfig.PortBindings "80/tcp") 0).HostIp}}' bv-qa-web)" = 0.0.0.0 ]
   check "with its egress proxy" has bv-qa-egress '{{.State.Status}}' '^running$'
 
-  refuses "a dump from a newer version is refused" 'only knows V' "PERSONAL DATA" load-dump "$dump.newer" --contains-personal-data --lan
+  # An error that names a person, as a migration's can: two accounts, one address.
+  docker exec -i bv-qa-db psql -qX -U bottlevault -d postgres -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+CREATE DATABASE spoiled;
+SQL
+  docker exec -i bv-qa-db pg_restore -U bottlevault -d spoiled --no-owner < "$dump"
+  docker exec -i bv-qa-db psql -qX -U bottlevault -d spoiled -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+UPDATE users SET email = 'Jane@example.org' WHERE id = (SELECT min(id::text)::uuid FROM users);
+UPDATE users SET email = 'jane@example.org' WHERE id = (SELECT max(id::text)::uuid FROM users);
+SQL
+  docker exec bv-qa-db pg_dump -U bottlevault -d spoiled -Fc > "$dump.spoiled"
+  docker exec bv-qa-db dropdb -U bottlevault spoiled
+  refuses "a dump that cannot be migrated is refused" 'The messages may name people' "PERSONAL DATA" load-dump "$dump.spoiled" --contains-personal-data
+  check "the screen does not show who" not grep -qi 'jane' <<<"$OUT"
+  check "the file does" grep -qi 'jane' "$ROOT/stack/private.log"
+  check "only root can read it" [ "$(stat -c '%a %u' "$ROOT/stack/private.log")" = "600 0" ]
+  does "rollback before-load" before-load rollback before-load
+  check "the file is gone too" [ ! -e "$ROOT/stack/private.log" ]
+
+  refuses "a dump from a newer version is refused" 'only knows V.*First run: rollback before-load' "PERSONAL DATA" load-dump "$dump.newer" --contains-personal-data --lan
   check "QA stays closed off after that, on the home network" sealed_off 0.0.0.0
   does "rollback before-load" before-load rollback before-load
   end_part

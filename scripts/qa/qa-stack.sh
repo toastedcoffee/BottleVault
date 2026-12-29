@@ -54,6 +54,7 @@ readonly HERE
 readonly FILES=(qa-stack.sh qa-checks.sh qa_guards.py qa_shim.py qa_client.py docker-compose.qa.yml docker-compose.qa-old.yml docker-compose.qa-sealed.yml)
 readonly CONF=$HERE/qa-stack.conf
 readonly UNFINISHED=$HERE/.unfinished
+readonly PRIVATE=private.log
 
 DATASET="" PORT=18080 SUBNET=172.29.253.0/24     # settings file
 ROOT=""                                          # the dataset's folder, asked from ZFS
@@ -476,10 +477,20 @@ wait_healthy() { # SERVICE SECONDS
     [ "$SECONDS" -lt "$end" ] || break
     sleep 2
   done
-  say "$1 is not healthy ($state). Its last lines:" >&2
-  dk logs --tail 25 "$id" 2>&1 | sed 's/^/  | /' >&2
+  if [ "$MODE" = normal ]; then
+    say "$1 is not healthy ($state). Its last lines:" >&2
+    dk logs --tail 25 "$id" 2>&1 | sed 's/^/  | /' >&2
+  else
+    say "$1 is not healthy ($state)." >&2
+    dk logs --tail 25 "$id" >> "$ROOT/stack/$PRIVATE" 2>&1
+    say_private >&2
+  fi
   return 1
 }
+
+# An error about personal data can quote it. It goes to a file in the dataset, which
+# a rollback removes with the data, and not to a screen that may be shared.
+say_private() { say "The messages may name people, so they are only in $ROOT/stack/$PRIVATE. Do not share that file."; }
 
 start_stack() {
   local service
@@ -793,6 +804,8 @@ cmd_rollback() {
     print_versions
     host_guard
     say_personal
+  else
+    say "No version had been started when it was taken, so QA is not started now."
   fi
   # Used up: the personal data is gone, and the next load-dump takes a new one.
   if [ "$1" = before-load ]; then destroy_snapshot "$snap"; fi
