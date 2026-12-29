@@ -53,7 +53,7 @@ self_test() {
   # followed by one newline.
   check() {
     local got
-    got=$(printf '%s\n' "$1" | python3 -c "$HASHER" "$2")
+    got=$(printf '%s\n' "$1" | python3 -I -c "$HASHER" "$2")
     got=${got%$'\r'}
     if [ "$got" = "$3 $4" ]; then
       echo "PASS  $2  key '$1'"
@@ -91,7 +91,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$LOGS" ] && [ -d "$LOGS" ] || die "give --logs DIR: the host directory mounted at /data/logs in the API container"
-python3 -c 'import ipaddress,sys; ipaddress.ip_address(sys.argv[1])' "$IP" 2>/dev/null || die "not an IP address: $IP"
+python3 -I -c 'import ipaddress,sys; ipaddress.ip_address(sys.argv[1])' "$IP" 2>/dev/null || die "not an IP address: $IP"
 
 # Without these checks a wrong directory or a missing log reads as "0 events".
 shopt -s nullglob
@@ -107,7 +107,7 @@ docker inspect -f '{{.State.Running}}' "$API_CONTAINER" 2>/dev/null | grep -q tr
 docker exec "$API_CONTAINER" sh -c 'test -n "$IP_HASH_KEY"' \
   || die "IP_HASH_KEY is not set in $API_CONTAINER, so hashes change on every restart and cannot be matched"
 
-RESULT=$(docker exec "$API_CONTAINER" printenv IP_HASH_KEY | python3 -c "$HASHER" "$IP")
+RESULT=$(docker exec "$API_CONTAINER" printenv IP_HASH_KEY | python3 -I -c "$HASHER" "$IP")
 read -r CANONICAL HASH <<<"${RESULT%$'\r'}"
 
 # Dated files sort before security.log, so the lines come out oldest first.
