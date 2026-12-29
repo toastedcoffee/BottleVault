@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2025-2026 toastedcoffee
+#
+# What the QA copy changes in docker-compose.prod.yml, and nothing else. Used only
+# by qa-stack.sh, which supplies every variable below and refuses to start unless
+# the resolved result is separate from the live stack (qa_guards.py config).
+# Do not run this file by hand.
+#
+# Changed here: container names, image tags (one commit, not :latest), the
+# published port, the subnets, and lower limits. The data and log paths, the
+# secrets and the edge subnet are variables of the real file already.
+#
+# Needs Compose 2.24.4 or later (!reset, !override).
+
+services:
+  postgres:
+    container_name: bv-qa-db
+    mem_limit: 256m
+    cpus: 0.5
+    # Not after a crash or a reboot: QA must never load the server on its own.
+    restart: "no"
+
+  backend:
+    image: ghcr.io/toastedcoffee/bottlevault-api:${BV_QA_COMMIT:?}
+    container_name: bv-qa-api
+    mem_limit: 512m
+    cpus: 1
+    restart: "no"
+
+  frontend:
+    image: ghcr.io/toastedcoffee/bottlevault-web:${BV_QA_COMMIT:?}
+    container_name: bv-qa-web
+    ports: !override
+      - "${BV_QA_BIND:?}:${BV_QA_PORT:?}:80"
+    mem_limit: 64m
+    cpus: 0.5
+    restart: "no"
+
+  egress:
+    container_name: bv-qa-egress
+    mem_limit: 64m
+    cpus: 0.5
+    restart: "no"
+
+  # QA is never reachable from the internet.
+  tunnel: !reset null
+
+# Fixed, all from one QA range. Left to Docker, a QA network could be given the
+# range that contains the live edge network's fixed subnet, and the live stack
+# could then not start again.
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: ${BV_QA_NET_INTERNAL:?}
+  proxy:
+    ipam:
+      config:
+        - subnet: ${BV_QA_NET_PROXY:?}
+  egress_out:
+    ipam:
+      config:
+        - subnet: ${BV_QA_NET_EGRESS_OUT:?}
+  lan:
+    ipam:
+      config:
+        - subnet: ${BV_QA_NET_LAN:?}
