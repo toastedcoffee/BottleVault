@@ -13,6 +13,10 @@
 #   qa-stack.sh down                       stop QA, keep its data
 #   qa-stack.sh snapshot <name>
 #   qa-stack.sh rollback <name>            data, photos and version go back together
+#   qa-stack.sh seed                       made-up accounts, bottles and photos
+#   qa-stack.sh test [--from <commit-sha>] rehearse an upgrade and check everything
+#   qa-stack.sh test --restore             undo a test that was cut short
+#   qa-stack.sh load-dump [<file> --contains-personal-data [--lan]]
 #   qa-stack.sh destroy                    remove QA and everything in its dataset
 #
 # QA runs the real docker-compose.prod.yml of the commit under test, plus
@@ -47,13 +51,16 @@ readonly MIN_DISK_MB=5120
 readonly MIN_IMAGE_MB=3072
 HERE=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 readonly HERE
+readonly FILES=(qa-stack.sh qa-checks.sh qa_guards.py qa_shim.py qa_client.py docker-compose.qa.yml docker-compose.qa-old.yml docker-compose.qa-sealed.yml)
 readonly CONF=$HERE/qa-stack.conf
 readonly UNFINISHED=$HERE/.unfinished
 
 DATASET="" PORT=18080 SUBNET=172.29.253.0/24     # settings file
 ROOT=""                                          # the dataset's folder, asked from ZFS
 COMMIT="" SCHEMA="" POSTGRES_IMAGE=""            # the state file in the dataset
-BIND=0.0.0.0
+# normal, or while QA holds personal data: sealed (this server only can open the
+# site) or sealed-lan (the home network can). It goes back with the data.
+MODE=normal
 TMP="" OTHERS="" CHANGING=""
 
 say() { printf '%s\n' "$*"; }
@@ -69,8 +76,11 @@ clean() { env -i PATH="$PATH" HOME="${HOME:-/root}" LC_ALL=C DOCKER_HOST=unix://
 dk() { clean docker "$@"; }
 
 qa_compose() {
+  local extra=()
+  if ! has_egress; then extra+=(-f "$HERE/docker-compose.qa-old.yml"); fi
+  if [ "$MODE" != normal ]; then extra+=(-f "$HERE/docker-compose.qa-sealed.yml"); fi
   dk compose --project-name "$PROJECT" --project-directory "$ROOT/stack" --env-file "$ROOT/stack/qa.env" \
-    -f "$ROOT/stack/commits/$COMMIT/docker-compose.prod.yml" -f "$HERE/docker-compose.qa.yml" "$@"
+    -f "$ROOT/stack/commits/$COMMIT/docker-compose.prod.yml" -f "$HERE/docker-compose.qa.yml" "${extra[@]}" "$@"
 }
 
 guards() { python3 -I "$HERE/qa_guards.py" "$@"; }
@@ -146,14 +156,15 @@ readonly RE_SHA='[0-9a-f]{40}'
 readonly RE_PG='postgres@sha256:[0-9a-f]{64}'
 
 read_state() {
-  COMMIT="" SCHEMA="" POSTGRES_IMAGE=""
+  COMMIT="" SCHEMA="" POSTGRES_IMAGE="" MODE=normal
   [ -e "$ROOT/stack/state" ] || return 0
   { only_root_writes "$ROOT" && only_root_writes "$ROOT/stack" && only_root_writes "$ROOT/stack/state"; } \
     || die "the QA folder can be changed by someone other than root. Refusing to use it"
-  read_values "$ROOT/stack/state" "COMMIT $RE_SHA" "SCHEMA [0-9]*" "POSTGRES_IMAGE $RE_PG"
+  read_values "$ROOT/stack/state" "COMMIT $RE_SHA" "SCHEMA [0-9]*" "POSTGRES_IMAGE $RE_PG" \
+    "MODE normal|sealed|sealed-lan"
 }
 write_state() {
-  printf '%s\n' "COMMIT=$COMMIT" "SCHEMA=$SCHEMA" "POSTGRES_IMAGE=$POSTGRES_IMAGE" > "$ROOT/stack/state.new"
+  printf '%s\n' "COMMIT=$COMMIT" "SCHEMA=$SCHEMA" "POSTGRES_IMAGE=$POSTGRES_IMAGE" "MODE=$MODE" > "$ROOT/stack/state.new"
   mv -f "$ROOT/stack/state.new" "$ROOT/stack/state"
 }
 
@@ -166,7 +177,7 @@ guard_root() { [ "$(id -u)" = 0 ] || die "run this as root"; }
 # Everything this script runs or reads as root may be changed by root only.
 guard_files() {
   local f dir mode
-  for f in qa-stack.sh qa_guards.py docker-compose.qa.yml qa-stack.conf; do
+  for f in "${FILES[@]}" qa-stack.conf; do
     f=$HERE/$f
     if [ "$f" = "$CONF" ] && [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
     [[ -f "$f" && ! -L "$f" ]] || die "$f must be a plain file"
@@ -261,10 +272,11 @@ guard_host() {
 
 # What compose would really create, after every variable and override.
 guard_config() {
-  local out
+  local out extra=()
+  if [ "$MODE" != normal ]; then extra=(--sealed); fi
   qa_compose config --format json > "$TMP/config.json" || die "compose does not accept the files"
-  out=$(guards config --root "$ROOT" --port "$PORT" --bind "$BIND" --block "$SUBNET" --sha "$COMMIT" \
-    --postgres-image "$POSTGRES_IMAGE" --services "$(services)" < "$TMP/config.json") || {
+  out=$(guards config --root "$ROOT" --port "$PORT" --bind "$(bind)" --block "$SUBNET" --sha "$COMMIT" \
+    --postgres-image "$POSTGRES_IMAGE" --services "$(services)" "${extra[@]}" < "$TMP/config.json") || {
     printf '%s\n' "$out" >&2
     die "this commit's compose file would reach outside QA. Not started"
   }
@@ -326,7 +338,13 @@ at_exit() {
 
 # --- Building blocks ------------------------------------------------------------------------
 
-services() { printf 'postgres,backend,frontend,egress'; }
+# A commit from before the hardened stack has no egress proxy.
+has_egress() { grep -q '^  egress:' "$ROOT/stack/commits/$COMMIT/docker-compose.prod.yml"; }
+services() {
+  printf 'postgres,backend,frontend'
+  if [ "$MODE" = normal ] && has_egress; then printf ',egress'; fi
+}
+bind() { if [ "$MODE" = sealed ]; then printf 127.0.0.1; else printf 0.0.0.0; fi; }
 
 make_folders() {
   install -d -o root -g root -m 0700 "$ROOT/stack" "$ROOT/stack/commits" "$ROOT/dumps"
@@ -355,7 +373,7 @@ write_env() {
       "POSTGRES_IMAGE=$POSTGRES_IMAGE" "EGRESS_IMAGE=$IMAGES-egress:$COMMIT" \
       "PG_DATA_PATH=$ROOT/data/postgres" "UPLOADS_PATH=$ROOT/data/uploads" \
       "WEB_LOG_PATH=$ROOT/data/logs/nginx" "API_LOG_PATH=$ROOT/data/logs/api" \
-      "BV_QA_COMMIT=$COMMIT" "BV_QA_PORT=$PORT" "BV_QA_BIND=$BIND"
+      "BV_QA_COMMIT=$COMMIT" "BV_QA_PORT=$PORT" "BV_QA_BIND=$(bind)"
     sed 's/^NET_EDGE=/BV_EDGE_SUBNET=/; s/^TUNNEL_IP=/BV_TUNNEL_IP=/; s/^NET_/BV_QA_NET_/' "$TMP/subnets"
   } > "$ROOT/stack/qa.env.new"
   mv -f "$ROOT/stack/qa.env.new" "$ROOT/stack/qa.env"
@@ -380,15 +398,20 @@ pin_postgres() {
 # only, while GitHub's raw address also serves commits of anybody's fork.
 fetch_commit() {
   local part dir=$ROOT/stack/commits/$COMMIT
-  for part in api web egress; do
-    dk image inspect "$IMAGES-$part:$COMMIT" >/dev/null 2>&1 || dk pull -q "$IMAGES-$part:$COMMIT" >/dev/null \
-      || die "there is no $part image for this commit. CI publishes them for commits on main, some minutes after the merge"
-  done
+  for part in api web; do fetch_image "$part"; done
   # After a rollback this can be an older build than the live one. A pull by digest
   # moves no tag.
   dk image inspect "$POSTGRES_IMAGE" >/dev/null 2>&1 || dk pull -q "$POSTGRES_IMAGE" >/dev/null \
     || die "could not pull $POSTGRES_IMAGE"
-  [ ! -d "$dir" ] || return 0
+  if [ ! -d "$dir" ]; then fetch_compose "$dir"; fi
+  if has_egress; then fetch_image egress; fi
+}
+fetch_image() {
+  dk image inspect "$IMAGES-$1:$COMMIT" >/dev/null 2>&1 || dk pull -q "$IMAGES-$1:$COMMIT" >/dev/null \
+    || die "could not get the $1 image of this commit. If the registry says it is unknown: CI publishes images for commits on main, some minutes after the merge"
+}
+fetch_compose() {
+  local dir=$1
   mkdir -p "$dir.new"
   curl -q -fsSL --proto '=https' --max-time 60 -o "$dir.new/docker-compose.prod.yml" "$REPO_RAW/$COMMIT/docker-compose.prod.yml" \
     || die "could not fetch this commit's compose file"
@@ -477,20 +500,28 @@ start_stack() {
 # may not have.
 take_down() {
   local id name service state
-  # The answer to a prompt may have taken a while, so ask again whose is whose.
-  guard_host
-  guards mine --facts "$TMP/facts" containers > "$TMP/mine"
+  stop_containers
   while read -r id name service state <&3; do
-    case "$state" in
-      exited|created|dead) ;;
-      *) dk stop "$id" >/dev/null || die "could not stop $name" ;;
-    esac
     # A helper removes itself.
     dk rm "$id" >/dev/null 2>&1 || [ "$service" = helper ] || die "could not remove $name"
   done 3< "$TMP/mine"
   guards mine --facts "$TMP/facts" networks > "$TMP/mine"
   while read -r id name <&3; do
     dk network rm "$id" >/dev/null || die "could not remove the network $name"
+  done 3< "$TMP/mine"
+}
+
+# Leaves the list in $TMP/mine.
+stop_containers() {
+  local id name service state
+  # The answer to a prompt may have taken a while, so ask again whose is whose.
+  guard_host
+  guards mine --facts "$TMP/facts" containers > "$TMP/mine"
+  while read -r id name service state <&3; do
+    case "$state" in
+      exited|created|dead) ;;
+      *) dk stop "$id" >/dev/null || [ "$service" = helper ] || die "could not stop $name" ;;
+    esac
   done 3< "$TMP/mine"
 }
 
@@ -512,6 +543,7 @@ print_versions() {
   say "Commit    $COMMIT"
   say "Schema    V$SCHEMA"
   for part in api web egress; do
+    if [ "$part" = egress ] && ! has_egress; then continue; fi
     say "$(printf '%-9s ' "$part")$(dk image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}} (built here, never published){{end}}' "$IMAGES-$part:$COMMIT")"
   done
   say "database  $POSTGRES_IMAGE"
@@ -641,6 +673,7 @@ cmd_up() {
   [ $# -eq 1 ] || usage
   [[ "$sha" =~ ^$RE_SHA$ ]] || die "give the full commit SHA: 40 characters, lower case"
   begin up starting
+  guard_test_over
   check_room
   started
   COMMIT=$sha
@@ -655,12 +688,28 @@ cmd_up() {
   # Written before the start: if this is cut short, the migrations may have run.
   SCHEMA=$newest
   make_folders
+  # An older version ran as root and left its files with root (DEPLOY.md §10).
+  if has_egress; then chown -hR 568:568 "$ROOT/data/uploads" "$ROOT/data/logs/nginx" "$ROOT/data/logs/api"; fi
   say "Starting QA"
   start_stack
   finished
   print_versions
   host_guard
-  say "QA is running on port $PORT of this server (http, home network only)."
+  say_where
+}
+
+say_where() {
+  case "$MODE" in
+    normal) say "QA is running on port $PORT of this server (http, home network only)." ;;
+    sealed) say "QA is running on port $PORT, for this server itself only." ;;
+    sealed-lan) say "QA is running on port $PORT of this server (http, home network only)." ;;
+  esac
+  say_personal
+}
+say_personal() {
+  [ "$MODE" != normal ] || return 0
+  say "QA HOLDS PERSONAL DATA, copied from the live site. Nothing can leave it: barcode"
+  say "lookups do not work. To remove the data: bash qa-stack.sh rollback before-load"
 }
 
 cmd_status() {
@@ -671,9 +720,11 @@ cmd_status() {
   guard_mark
   collect_facts
   read_state
-  if [ -e "$UNFINISHED" ]; then say "NOTE: the last '$(head -c 40 "$UNFINISHED")' did not finish. Run it again."; fi
+  if [ -e "$UNFINISHED" ] && [ "$(head -c 4 "$UNFINISHED")" != test ]; then say "NOTE: the last '$(head -c 40 "$UNFINISHED")' did not finish. Run it again."; fi
   if [ -n "$COMMIT" ]; then print_versions; else say "QA has never been started."; fi
   say "Port      $PORT"
+  say_personal
+  if grep -Fxq -- "$DATASET@$SNAP-test-start" <<<"$(own_snapshots)"; then say "NOTE: a test did not finish. Run: bash qa-stack.sh test --restore"; fi
   say "Containers:"
   guards mine --facts "$TMP/facts" containers | awk '{printf "  %-14s %s\n", $2, $4; n++} END {if (!n) print "  none"}'
   host_guard
@@ -708,7 +759,9 @@ cmd_snapshot() {
   local snap
   [ $# -eq 1 ] || usage
   begin snapshot
+  guard_test_over
   snap=$(snapshot_name "$1")
+  [[ "$1" != test-* && "$1" != before-load ]] || die "the names test-... and before-load are QA's own. Choose another"
   zfs snapshot "$snap" || die "could not take the snapshot"
   say "Snapshot $1 taken: database, photos, logs and version together."
 }
@@ -739,9 +792,20 @@ cmd_rollback() {
     start_stack
     print_versions
     host_guard
+    say_personal
   fi
+  # Used up: the personal data is gone, and the next load-dump takes a new one.
+  if [ "$1" = before-load ]; then destroy_snapshot "$snap"; fi
   finished
   say "QA is back at the snapshot $1."
+}
+# After a test that was cut short, QA holds the test's data. Nothing builds on that.
+guard_test_over() {
+  local all
+  all=$(own_snapshots)
+  if grep -Fxq -- "$DATASET@$SNAP-test-start" <<<"$all"; then
+    die "the last test did not finish. First run: bash qa-stack.sh test --restore"
+  fi
 }
 newer_than() { own_snapshots | awk -v s="$1" 'found; $0 == s {found = 1}'; }
 
@@ -809,6 +873,13 @@ main() {
   trap 'exit 143' TERM HUP
   case "$cmd" in
     check|init|up|status|logs|down|snapshot|rollback|destroy) "cmd_$cmd" "$@" ;;
+    seed|test|load-dump)
+      # Read only once it is known that nobody else could have written it.
+      guard_root
+      guard_files
+      # shellcheck source=scripts/qa/qa-checks.sh
+      . "$HERE/qa-checks.sh"
+      "cmd_${cmd/-/_}" "$@" ;;
     *) usage ;;
   esac
 }

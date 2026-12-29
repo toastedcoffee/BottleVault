@@ -422,7 +422,7 @@ case_bad_commit() {
   qa up "${SHA1/1/A}"; refused 'full commit SHA'
   qa up; [ "$RC" = 2 ] || note "no usage"
   qa up "dead${SHA1:4}"
-  says 'there is no api image for this commit'
+  says 'could not get the api image of this commit'
   if calls '^curl|^docker compose .* up'; then note "it fetched files of a commit without images"; fi
 }
 case_older_schema() {
@@ -532,6 +532,116 @@ case_cut_destroy_stop() { running; qa snapshot one; cut "after ^docker rm" tank/
 case_cut_destroy_snapshots() { running; qa snapshot one; qa snapshot two; cut "after ^zfs destroy tank/qa@bvqa-one" tank/qa destroy; }
 case_cut_destroy_dataset() { running; cut "after ^zfs destroy tank/qa$" tank/qa destroy; }
 
+# --- seed, test and load-dump ---------------------------------------------------------------
+
+case_checks_writable() {
+  running; sed -i "2i touch $B/pwned" "$B/tools/qa-checks.sh"; chmod 666 "$B/tools/qa-checks.sh"
+  qa seed; refused 'qa-checks.sh can be changed'
+  [ ! -e "$B/pwned" ] || note "it ran a file that anybody could have written"
+}
+# sealed_state: as after a load-dump.
+sealed_state() { sed -i "s/^MODE=.*/MODE=${1:-sealed}/" "$B/mnt/qa/stack/state"; }
+case_sealed_up() {
+  running; qa down; sealed_state; qa up "$SHA1"; worked; says 'QA HOLDS PERSONAL DATA'
+  python3 -I - "$B/state/docker.json" <<'PY' || note "it is not closed off"
+import json, sys
+boxes = {c["name"]: c for c in json.load(open(sys.argv[1]))["containers"]}
+assert "/bv-qa-egress" not in boxes or boxes["/bv-qa-egress"]["status"] != "running"
+assert boxes["/bv-qa-web"]["ports"]["80/tcp"][0]["HostIp"] == "127.0.0.1"
+PY
+  qa down; worked
+  sealed_state sealed-lan; qa up "$SHA1"; worked; says 'QA HOLDS PERSONAL DATA'
+  qa seed; refused 'QA holds personal data'
+  qa test; refused 'QA holds personal data'
+}
+case_sealed_way_out() {
+  running; qa down; sealed_state; sed -i '/^networks:/,$d' "$B/tools/docker-compose.qa-sealed.yml"
+  qa up "$SHA1"; not_started 'network lan has a way out'
+}
+case_sealed_new_network() {
+  running; qa down; sealed_state; sed -i 's/^    internal: true/    internal: false/' "$B/mnt/qa/stack/commits/$SHA1/docker-compose.prod.yml"
+  qa up "$SHA1"; not_started 'network (internal|proxy) has a way out'
+}
+case_sealed_bad_mode() { running; sealed_state open; qa up "$SHA1"; refused 'bad value for MODE'; }
+case_load_dump_refuses() {
+  running
+  echo "select 1" > "$B/plain.sql"; printf 'PGDMP...' > "$B/a.dump"; ln -s "$B/a.dump" "$B/link.dump"
+  qa load-dump; worked
+  if calls "$CHANGES"; then note "it changed something"; fi
+  qa load-dump "$B/a.dump"; refused 'Add --contains-personal-data'
+  qa load-dump "$B/plain.sql" --contains-personal-data; refused 'not a dump'
+  qa load-dump "$B/link.dump" --contains-personal-data; refused 'no plain file'
+  ANSWER="personal data"; qa load-dump "$B/a.dump" --contains-personal-data; refused 'Nothing was changed'
+}
+# The mark must be there before the data is: a load that is cut short stays closed.
+case_load_dump_cut() {
+  running; printf 'PGDMP...' > "$B/a.dump"
+  echo "before pg_restore" > "$B/state/kill-at"
+  ANSWER="PERSONAL DATA"; qa load-dump "$B/a.dump" --contains-personal-data
+  [ "$RC" = 137 ] || note "it was not cut short (exit $RC): $OUT"
+  grep -q '^MODE=sealed$' "$B/mnt/qa/stack/state" || note "the data could have been there without the mark"
+  qa status; says 'QA HOLDS PERSONAL DATA'
+  ANSWER=before-load qa rollback before-load; worked; says 'running on port|Starting QA as it was'
+  grep -q '^MODE=normal$' "$B/mnt/qa/stack/state" || note "QA is still closed off"
+  qa status; says '^  none'
+}
+case_test_unfinished() {
+  running; qa snapshot one; worked
+  edit zfs.json 'x["snapshots"][0]["name"] = "tank/qa@bvqa-test-start"'
+  qa up "$SHA1"; refused 'test --restore'
+  qa snapshot two; refused 'test --restore'
+  qa seed; refused 'test --restore'
+  qa test; refused 'test --restore'
+  qa status; says 'a test did not finish'
+}
+case_own_snapshot_names() { running; qa snapshot test-start; refused "are QA's own"; qa snapshot before-load; refused "are QA's own"; }
+
+# --- What the ops scripts get as `docker` -----------------------------------------------------
+
+DB_ID=$(printf 'a%.0s' {1..64}) API_ID=$(printf 'b%.0s' {1..64})
+shim() {
+  : > "$B/state/calls.log"
+  OUT=$(python3 -I "$B/tools/qa_shim.py" "$B/bin/docker" "bv-qa-db=$DB_ID" "bv-qa-api=$API_ID" -- "$@" 2>&1); RC=$?
+}
+shim_refused() { # PATTERN ARGUMENTS...
+  local pattern=$1; shift
+  shim "$@"
+  [ "$RC" = 97 ] || note "not refused ($RC): docker $*"
+  grep -Eq -- "$pattern" <<<"$OUT" || note "no line matches '$pattern' in: $OUT"
+  if grep '^docker ' "$B/state/calls.log" | grep -v '^docker inspect --type container --format {{.Image}} '; then note "it was passed on"; fi
+}
+case_shim_passes() {
+  shim exec -i -e PGCLIENTENCODING=UTF8 bv-qa-db psql -c 'drop table bottlevault-db'; calls "^docker exec -i -e PGCLIENTENCODING=UTF8 $DB_ID psql -c drop table" >/dev/null || note "exec: $OUT"
+  shim logs --since 24h bv-qa-api; calls "^docker logs --since 24h $API_ID$" >/dev/null || note "logs: $OUT"
+  shim kill --signal=USR1 bv-qa-api; calls "^docker kill --signal=USR1 $API_ID$" >/dev/null || note "kill: $OUT"
+}
+case_shim_live() {
+  shim_refused "not QA's" exec -i bottlevault-db psql
+  shim_refused "not QA's" inspect --type container -f x bottlevault-db
+  shim_refused "not QA's" logs bottlevault-api
+  shim_refused "not QA's" kill --signal=USR1 bottlevault-web
+  shim_refused "not QA's" exec -i "$(printf 'c%.0s' {1..64})" psql
+}
+case_shim_two() { shim_refused 'more than one' logs bv-qa-api bottlevault-api; shim_refused 'more than one' kill --signal=USR1 bv-qa-api bottlevault-web; }
+case_shim_no_name() { shim_refused 'without a container' kill --signal=USR1; shim_refused 'without a container' exec -i; shim_refused 'without a command'; }
+case_shim_unknown() {
+  shim_refused 'with the option --privileged' exec --privileged bv-qa-db sh
+  shim_refused 'refused: docker -H' -H tcp://192.0.2.1 ps
+  local c
+  for c in stop rm restart update cp volume network compose system; do shim_refused "refused: docker $c" "$c" bv-qa-db; done
+}
+case_shim_kill() { shim_refused 'without --signal' kill bv-qa-api; shim_refused 'another value' kill --signal=KILL bv-qa-api; }
+case_shim_run() {
+  local ok=(--rm -i --pull never --network none --read-only --user 568:568 --cap-drop ALL --security-opt no-new-privileges:true)
+  edit docker.json 'x["containers"].append(dict(x["containers"][0], id="b" * 64, name="/bv-qa-api", image="sha256:qa"))'
+  shim_refused "not the QA API's" run "${ok[@]}" sha256:live
+  shim_refused 'with the option -v' run "${ok[@]}" -v /:/host sha256:qa
+  shim_refused 'with the option --privileged' run "${ok[@]}" --privileged sha256:qa
+  shim_refused 'another value' run "${ok[@]}" --network host sha256:qa
+  shim_refused 'run without --network' run --rm -i --pull never --read-only --user 568:568 --cap-drop ALL --security-opt no-new-privileges:true sha256:qa
+  shim run "${ok[@]}" sha256:qa; calls '^docker run .* sha256:qa$' >/dev/null || note "run: $OUT"
+}
+
 # --- The mutants ----------------------------------------------------------------------------
 # NAME | FILE | TEXT TO REPLACE (once) | WITH | CASES THAT MUST NOTICE
 
@@ -564,7 +674,7 @@ destroy_list | qa-stack.sh | [ "$(own_snapshots)" = "$snapshots" ] || die | true
 snapshot_name | qa-stack.sh | [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die | true || die | snapshot_names
 outside_changed | qa-stack.sh | if [ "$now" != "$OTHERS" ]; then | if false; then | outside_changed
 commit_sha | qa-stack.sh | [[ "$sha" =~ ^$RE_SHA$ ]] || die | true || die | bad_commit
-images_first | qa-stack.sh | \|\| die "there is no $part image | \|\| true "there is no $part image | bad_commit
+images_first | qa-stack.sh | \|\| die "could not get the $1 image | \|\| true "could not get the $1 image | bad_commit
 older_schema | qa-stack.sh | [ "$newest" -lt "$SCHEMA" ] | false | older_schema
 postgres_tag | qa-stack.sh | if ! dk image inspect "$image" >/dev/null 2>&1; then | if true; then | postgres_tag
 folders | qa-stack.sh | guard_folders() { | guard_folders() { return 0; | link_to_live mount_in_qa
@@ -597,6 +707,26 @@ c_ports | qa_guards.py | if ports != wanted: | if False: | compose_port
 c_caps | qa_guards.py | if extra_caps: | if False: | compose_capability
 c_network_name | qa_guards.py | if net.get("name") != "%s_%s" % (PROJECT, key): | if False: | compose_network_name
 c_subnet | qa_guards.py | if len(subnets) != 1 or not subnets[0]: | if not subnets:\n            continue\n        if False: | compose_new_network
+c_sealed | qa_guards.py | if args.sealed and not net.get("internal"): | if False: | sealed_way_out sealed_new_network
+sealed_option | qa-stack.sh | then extra=(--sealed); fi | then extra=(); fi | sealed_way_out sealed_new_network
+sealed_files | qa-stack.sh | then extra+=(-f "$HERE/docker-compose.qa-sealed.yml"); fi | then extra+=(); fi | sealed_up
+sealed_bind | qa-stack.sh | if [ "$MODE" = sealed ]; then printf 127.0.0.1; | if false; then printf 127.0.0.1; | sealed_up
+sealed_seed | qa-checks.sh | [ "$MODE" = normal ] \|\| die "QA holds personal data. Made-up | true \|\| die "QA holds personal data. Made-up | sealed_up
+sealed_test | qa-checks.sh | [ "$MODE" = normal ] \|\| die "QA holds personal data, and | true \|\| die "QA holds personal data, and | sealed_up
+sealed_first | qa-checks.sh | then MODE=sealed-lan; else MODE=sealed; fi | then :; else :; fi | load_dump_cut
+dump_option | qa-checks.sh | [ "$agreed" = 1 ] \|\| die | true \|\| die | load_dump_refuses
+dump_format | qa-checks.sh | [ "$magic" = PGDMP ] \|\| die | true \|\| die | load_dump_refuses
+checks_file | qa-stack.sh |       guard_files\n      # shellcheck |       # shellcheck | checks_writable
+test_over | qa-stack.sh | guard_test_over() { | guard_test_over() { return 0; | test_unfinished
+own_names | qa-stack.sh | [[ "$1" != test-* && "$1" != before-load ]] \|\| die | true \|\| die | own_snapshot_names
+s_name | qa_shim.py | if name not in allowed:\n            refuse( | if name not in allowed:\n            return name\n            refuse( | shim_live
+s_option | qa_shim.py | refuse("with the option %s" % word) | pass | shim_unknown shim_run
+s_value | qa_shim.py | refuse("option %s with another value" % word) | pass | shim_kill shim_run
+s_command | qa_shim.py | else:\n        refuse(command) | else:\n        i = 0 | shim_unknown
+s_signal | qa_shim.py | if "--signal" not in seen: | if False: | shim_kill
+s_needed | qa_shim.py | for need in sorted(RUN_NEEDED - set(seen)): | for need in []: | shim_run
+s_image | qa_shim.py | if rest[i] != image: | if False: | shim_run
+s_two | qa_shim.py | if command != "exec" and len(rest) != i + 1: | if False: | shim_two
 c_configs | qa_guards.py | if set(k for k, v in item.items() if v) - {"name", "content"}: | if False: | compose_project_file
 LIST
 )

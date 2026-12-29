@@ -6,7 +6,11 @@
 #
 # Usage (Linux, as root, on a machine without a BottleVault stack; needs Docker,
 # python3, curl and internet access):
-#   bash scripts/qa/test-stack.sh <commit-sha>
+#   bash scripts/qa/test-stack.sh <commit-sha> [life|checks|broken|sealed]
+#
+# life: init to destroy. checks: seed and test. broken: test must notice what is
+# broken on purpose. sealed: load-dump. Without a name: all four, one by one. Side
+# by side they need a machine each, because QA's names are fixed.
 #
 # The commit must have published images. With a ZFS kernel module it makes a pool
 # from a file and tests on real ZFS; without one it uses the folder-copying
@@ -18,7 +22,9 @@ set -uo pipefail
 export LC_ALL=C
 
 HERE=$(dirname "$(readlink -f "$0")")
-COMMIT=${1:?usage: test-stack.sh <commit-sha>}
+COMMIT=${1:?usage: test-stack.sh <commit-sha> [life|checks|broken|sealed]}
+PART=${2:-all}
+case "$PART" in life|checks|broken|sealed|all) ;; *) echo "there is no part $PART" >&2; exit 2 ;; esac
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 if docker ps -a --format '{{.Names}}' | grep -E '^(bottlevault-|bv-qa-)'; then
   echo "this machine has a BottleVault stack: not testing here" >&2; exit 2
@@ -83,8 +89,8 @@ docker run -d --name bvqa-standin-db --network bvqa-standin -v "$LIVE/db:/var/li
   -e POSTGRES_PASSWORD=made-up postgres:16-alpine >/dev/null
 docker run -d --name bvqa-standin-web --network bvqa-standin -p 18090:8000 -v "$LIVE:/live:ro" \
   --entrypoint sleep postgres:16-alpine infinity >/dev/null
-zfs snapshot "$POOL/live@before"
 until docker exec bvqa-standin-db pg_isready -q -h 127.0.0.1; do sleep 1; done
+zfs snapshot "$POOL/live@before" || { echo "could not set up the stand-in" >&2; exit 1; }
 docker exec bvqa-standin-db psql -U postgres -qc "create table t as select 'live data' as x"
 standin() {
   docker inspect --format '{{.Id}} {{.Image}} {{.State.StartedAt}} {{.State.Status}} {{.RestartCount}} {{json .NetworkSettings.Networks}}' "${STANDIN[@]}"
@@ -119,7 +125,28 @@ sql() { docker exec bv-qa-db psql -U bottlevault -d bottlevault -tAc "$1"; }
 qa_things() { docker ps -aq --filter label=com.docker.compose.project=bv-qa; docker network ls -q --filter label=com.docker.compose.project=bv-qa; }
 has() { docker inspect --format "$2" "$1" | grep -Eq -- "$3"; }
 
-# --- The life of a QA stack ------------------------------------------------------------------------
+# Ready to use, with the commit under test.
+begin_part() {
+  echo; echo "== $1"
+  zfs list -H -o name "$QA" >/dev/null 2>&1 || new_dataset
+  does "init" "" init --dataset "$QA"
+  does "up" "" up "${2:-$COMMIT}"
+}
+end_part() { does "destroy" "$QA" destroy; }
+new_dataset() {
+  if [ "$REAL_ZFS" = 1 ]; then zfs create "$QA"; return; fi
+  mkdir -p "$ROOT"
+  python3 -I -c 'import json,sys
+f, name, folder = sys.argv[1:]
+x = json.load(open(f)); x["datasets"][name] = {"mountpoint": folder}; json.dump(x, open(f, "w"))' "$BASE/state/zfs.json" "$QA" "$ROOT"
+}
+# What a killed run had started goes on for a while, and holds the lock meanwhile.
+let_go() { flock -w 240 /run/bv-qa-stack.lock true || fail "the killed run never let go of the lock"; }
+report_file() { find "$TOOLS/reports" -name '????????-??????.txt' | sort | tail -n 1; }
+counts() { sql "select (select count(*) from users) || ' ' || (select count(*) from bottles) || ' ' || (select count(*) from marker)"; }
+
+# --- life: init to destroy ------------------------------------------------------------------------
+part_life() {
 does "check before init" "" check
 docker run -d --name bv-qa-db --entrypoint sleep postgres:16-alpine infinity >/dev/null
 refuses "init refuses while a container holds a QA name" 'bv-qa-db exists but does not belong' "" init --dataset "$QA"
@@ -181,6 +208,153 @@ does "destroy" "$QA" destroy
 check "nothing of QA is left in Docker" [ -z "$(qa_things)" ]
 check "the QA dataset is gone" not zfs list -H -o name "$QA"
 check "the live dataset is not" zfs list -H -o name "$POOL/live"
+}
+
+# --- checks: seed and test ------------------------------------------------------------------------
+part_checks() {
+  local before report
+  begin_part checks
+  sql "create table marker as select 1 as n" >/dev/null
+  refuses "seed takes no arguments" 'Usage' "" seed --now
+  does "seed" "" seed
+  check "three accounts with two bottles each" [ "$(counts)" = "3 6 1" ]
+  check "every bottle has its photo" [ "$(find "$ROOT/data/uploads" -type f | wc -l)" = 6 ]
+  check "the passwords are readable by root only" [ "$(stat -c '%a %u' "$ROOT/stack/accounts.json")" = "600 0" ]
+  check "no address or password was printed" not grep -Eq '@example|"password"' <<<"$OUT"
+  before=$(counts; sha256sum "$ROOT/stack/accounts.json")
+  does "test" "" test
+  report=$(report_file)
+  check "the report ends well" grep -q '^RESULT: nothing failed' "$report"
+  # The two that need something this machine may not have.
+  check "nothing but the host guard was skipped" [ "$(grep '^SKIPPED' "$report" | grep -vc 'The host guard')" = 0 ]
+  check "all 27 checks are in it" [ "$(grep -Ec '^(PASS|FAIL|SKIPPED) ' "$report")" = 27 ]
+  check "it names no address, dataset, folder or host" not grep -Eq "@example|$POOL|$BASE|$(uname -n)|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$report"
+  check "and no secret" not grep -Fqf <(sed 's/^[A-Z_]*=//' "$ROOT/stack/secrets") "$report"
+  check "QA has its own data back" [ "$(counts; sha256sum "$ROOT/stack/accounts.json")" = "$before" ]
+  check "and runs again" [ "$(health /api/auth/config)" = 200 ]
+  check "no snapshot of the test is left" [ -z "$(zfs list -H -t snapshot -o name -s createtxg -d 1 "$QA")" ]
+
+  # Cut short in the middle, with SIGKILL.
+  (bash "$TOOLS/qa-stack.sh" test > "$BASE/cut.log" 2>&1 & echo $! > "$BASE/cut.pid")
+  until grep -q 'Made-up accounts' "$BASE/cut.log"; do sleep 1; kill -0 "$(cat "$BASE/cut.pid")" || break; done
+  kill -9 "$(cat "$BASE/cut.pid")"
+  let_go
+  refuses "up refuses after a test that was cut short" 'test --restore' "" up "$COMMIT"
+  refuses "so does snapshot" 'test --restore' "" snapshot now
+  refuses "so does seed" 'test --restore' "" seed
+  refuses "so does another test" 'test --restore' "" test
+  does "status" "" status
+  check "status says so" grep -q 'a test did not finish' <<<"$OUT"
+  does "test --restore" "" test --restore
+  does "up" "" up "$COMMIT"
+  check "QA has its own data back again" [ "$(counts; sha256sum "$ROOT/stack/accounts.json")" = "$before" ]
+  end_part
+}
+
+# --- broken: what test must notice ------------------------------------------------------------------
+part_broken() {
+  local report
+  begin_part broken
+  # After the upgrade one note is lost, one photo is gone, the API has a way out,
+  # and a script names a live container.
+  python3 -I - "$TOOLS/qa-checks.sh" <<'PY'
+import sys
+f = sys.argv[1]; s = open(f).read()
+def put(after, new):
+    global s
+    assert s.count(after) == 1, after
+    s = s.replace(after, after + new)
+put('t_upgrade() { upgrade; ', 'ask "UPDATE bottles SET notes = NULL WHERE id = (SELECT id FROM bottles ORDER BY created_at LIMIT 1)"; ')
+put('t_upgrade_again() { ', 'rm -f -- "$(find "$ROOT/data/uploads" -type f | head -n 1)"; ')
+put('t_ways_out() {\n', '  dk network connect bv-qa_egress_out "$(qa_container backend)"\n')
+put('t_script_names() {\n', '  fetch_ops; echo "docker stop bottlevault-db" >> "$(ops_path delete-user.sh)"\n')
+put('t_dump() {\n', '  dk exec "$(qa_container postgres)" psql -U bottlevault -c "ALTER USER bottlevault PASSWORD NULL" >/dev/null; false\n')
+open(f, "w").write(s)
+PY
+  qa "" test
+  check "test fails" [ "$RC" = 1 ]
+  report=$(report_file)
+  says() { check "$1" grep -Eq "$2" "$report"; }
+  says "a lost note is noticed, by its column" '^FAIL +The old data is the same.*bottles\.notes'
+  says "a lost photo is noticed" '^FAIL +The upgrade works again'
+  says "a way out is noticed" '^FAIL +Only the web port'
+  says "a script with a live name is noticed" '^FAIL +The ops scripts can all.*delete-user'
+  says "and the scripts are not run then" '^SKIPPED +delete-user'
+  says "a failing dump is noticed" '^FAIL +nightly-pg-dump'
+  says "checks after a failure still run" '^PASS +Users, read-only'
+  says "the result says so" '^RESULT: something FAILED'
+  check "QA runs again" [ "$(health /api/auth/config)" = 200 ]
+  end_part
+}
+
+# --- sealed: load-dump ---------------------------------------------------------------------------------
+part_sealed() {
+  local dump=$TOOLS/made-up.dump users pid
+  begin_part sealed 1e501dc821ad81e39663cb270487116971b28a4d
+  does "seed on the old version" "" seed
+  sql "update users set display_name = 'from the dump'" >/dev/null
+  docker exec bv-qa-db pg_dump -U bottlevault -d bottlevault -Fc > "$dump"
+  sql "insert into flyway_schema_history values (999, '999', 'x', 'SQL', 'x', 1, 'x', now(), 1, true)" >/dev/null
+  docker exec bv-qa-db pg_dump -U bottlevault -d bottlevault -Fc > "$dump.newer"
+  sql "delete from flyway_schema_history where installed_rank = 999; update users set display_name = 'QA'" >/dev/null
+  does "up to the commit under test" "" up "$COMMIT"
+
+  does "load-dump alone only explains" "" load-dump
+  check "with the command to make a dump" grep -q 'docker exec bottlevault-db pg_dump' <<<"$OUT"
+  refuses "load-dump wants the option" 'contains-personal-data' "" load-dump "$dump"
+  echo "select 1" > "$BASE/plain.sql"
+  refuses "and a dump" 'not a dump' "" load-dump "$BASE/plain.sql" --contains-personal-data
+  refuses "and the right words" 'Nothing was changed' yes load-dump "$dump" --contains-personal-data
+  check "nothing is sealed yet" grep -q '^MODE=normal$' "$ROOT/stack/state"
+
+  # Cut short while it loads.
+  (printf 'PERSONAL DATA\n' | bash "$TOOLS/qa-stack.sh" load-dump "$dump" --contains-personal-data > "$BASE/cut.log" 2>&1 & echo $! > "$BASE/cut.pid")
+  pid=$(cat "$BASE/cut.pid")
+  until grep -q 'Container bv-qa-web  Started' "$BASE/cut.log"; do sleep 0.5; kill -0 "$pid" || break; done
+  kill -9 "$pid"
+  let_go
+  does "status after a load that was cut short" "" status
+  check "says that QA holds personal data" grep -q 'HOLDS PERSONAL DATA' <<<"$OUT"
+  does "load-dump again" "PERSONAL DATA" load-dump "$dump" --contains-personal-data
+  check "it migrated the data" grep -q 'In the dump, V9: users 3' <<<"$OUT"
+  check "it shows no address" not grep -q '@' <<<"$OUT"
+  users=$(sql "select count(*) from users where display_name = 'from the dump'")
+  check "the data is the dump's" [ "$users" = 3 ]
+  check "nothing can leave" sealed_off 127.0.0.1
+  check "the site answers on this machine" [ "$(health /api/auth/config)" = 200 ]
+  does "up again" "" up "$COMMIT"
+  check "it stays closed off" sealed_off 127.0.0.1
+  refuses "seed refuses" 'personal data' "" seed
+  refuses "test refuses" 'personal data' "" test
+  refuses "a second load refuses" 'personal data already' "PERSONAL DATA" load-dump "$dump" --contains-personal-data
+
+  does "rollback before-load" before-load rollback before-load
+  check "the personal data is gone" [ "$(sql "select count(*) from users where display_name = 'from the dump'")" = 0 ]
+  check "no snapshot of it is left" [ -z "$(zfs list -H -t snapshot -o name -s createtxg -d 1 "$QA")" ]
+  check "QA is open again" [ "$(docker inspect --format '{{(index (index .HostConfig.PortBindings "80/tcp") 0).HostIp}}' bv-qa-web)" = 0.0.0.0 ]
+  check "with its egress proxy" has bv-qa-egress '{{.State.Status}}' '^running$'
+
+  refuses "a dump from a newer version is refused" 'only knows V' "PERSONAL DATA" load-dump "$dump.newer" --contains-personal-data --lan
+  check "QA stays closed off after that, on the home network" sealed_off 0.0.0.0
+  does "rollback before-load" before-load rollback before-load
+  end_part
+}
+# No egress proxy, one address, and no answer from outside in any container.
+sealed_off() { # ADDRESS
+  local c
+  [ -z "$(docker ps -aq --filter name=bv-qa-egress)" ] || return 1
+  [ "$(docker inspect --format '{{(index (index .HostConfig.PortBindings "80/tcp") 0).HostIp}}' bv-qa-web)" = "$1" ] || return 1
+  for c in bv-qa-web bv-qa-api bv-qa-db; do
+    if docker exec "$c" wget -q -T 5 -O /dev/null http://1.1.1.1/ >/dev/null 2>&1; then return 1; fi
+    if docker exec "$c" wget -q -T 5 -O /dev/null http://example.com/ >/dev/null 2>&1; then return 1; fi
+  done
+  # Without the seal the same question gets an answer, or this proves nothing.
+  docker exec bvqa-standin-web wget -q -T 10 -O /dev/null http://1.1.1.1/ >/dev/null 2>&1
+}
+
+if [ "$PART" = all ]; then
+  for part in life checks broken sealed; do "part_$part"; done
+else "part_$PART"; fi
 check "the stand-in live stack never changed" standin_same
 
 echo

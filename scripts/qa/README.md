@@ -41,7 +41,8 @@ curl. Start the script with `bash`, not `./`.
 
    ```bash
    mkdir -m 700 qa && cd qa
-   for f in qa-stack.sh qa_guards.py docker-compose.qa.yml; do
+   for f in qa-stack.sh qa-checks.sh qa_guards.py qa_shim.py qa_client.py \
+     docker-compose.qa.yml docker-compose.qa-old.yml docker-compose.qa-sealed.yml; do
      curl -fsSLO "https://raw.githubusercontent.com/toastedcoffee/BottleVault/<commit-sha>/scripts/qa/$f"
    done
    chmod 600 *
@@ -62,7 +63,7 @@ curl. Start the script with `bash`, not `./`.
 40-character SHA of a commit on `main`, some minutes after its merge, when CI has
 published the images. Then open `http://<server>:18080`.
 
-**New accounts need an invite, and `invite.sh` works on the live stack unless you
+`seed` makes accounts to try things with. **For more you need an invite, and `invite.sh` works on the live stack unless you
 name another container.** So do all the scripts in `scripts/` and `scripts/ops/`.
 For QA, always write the container in front:
 
@@ -89,10 +90,56 @@ project that has no networks.
 | `up <commit-sha>` | Starts that version, or moves QA to it |
 | `status`, `logs [db\|api\|web\|egress]` | As named |
 | `snapshot <name>`, `rollback <name>` | Database, photos, logs and version, together. A rollback lists the newer snapshots it must delete, and asks |
+| `seed` | Three made-up accounts with bottles and photos. Their passwords are in a root-only file, whose path it prints |
+| `test` | Rehearses the upgrade and checks everything, then puts QA back as it was. See below |
+| `load-dump` | Puts a copy of the live database in QA, closed off. See below |
 | `down` | Stops QA and keeps its data |
 | `destroy` | Deletes QA, its dataset and that dataset's snapshots, once you have typed the dataset's name |
 
 A command that was cut short can simply be run again. `status` says if there is one.
+
+## The test
+
+```bash
+bash qa-stack.sh up <commit-sha>     # the version you want to deploy
+bash qa-stack.sh test
+```
+
+`test` sets QA's data aside in a snapshot and starts an old version (schema V9, or
+`--from <commit-sha>`) with made-up data. It upgrades that as DEPLOY.md §10 says and
+compares every column. It rolls back to the old version, upgrades again, and takes a
+nightly dump and restores it. Then it runs the ops scripts, checks the containers'
+limits, and tries to reach the server's other containers from inside QA, which must
+fail. That last check opens a connection to each of their ports, and sends nothing.
+
+It takes some minutes and ends with a line `PASS`, `FAIL` or `SKIPPED` with a reason
+for each check. The report in `reports/` is safe to share. The `-details.log` beside
+it is not. If a test was cut short, `test --restore` puts QA back.
+
+The ops scripts would use the live container names by default. `test` gives them QA's
+names, and in place of `docker` a filter (`qa_shim.py`) that passes on only the few
+calls they make, and only for QA's containers.
+
+## A copy of the live database
+
+A migration can behave differently on real data. This never happens by itself: you
+make the dump, and `load-dump` explains how when run without a file.
+
+```bash
+bash qa-stack.sh load-dump
+bash qa-stack.sh load-dump live.dump --contains-personal-data
+```
+
+QA then holds people's addresses and notes, so it is closed off before the data goes
+in, and stays so after a crash or another `up`:
+
+- The database and the API have no route out, and the egress proxy does not run.
+- The web container's network has no address translation, so nothing on the internet
+  can answer it.
+- Only the server itself can open the site. `--lan` opens it to your home network.
+
+`seed` and `test` refuse while the data is there. `rollback before-load` removes it
+and opens QA again. Delete the dump file too.
 
 ## What keeps it away from the live stack
 
@@ -139,6 +186,7 @@ The images stay on disk. The folder with the scripts is yours to delete.
   its real names, and kills it halfway through each command. It then switches off
   each guard in turn and expects a test to fail.
 - `test-stack.sh` runs the script for real beside a stand-in stack. CI does it on a
-  real ZFS pool made from a file.
+  real ZFS pool made from a file. One part breaks things on purpose, and `test` must
+  notice each.
 
 Both need Linux and root. Do not run them on the server.

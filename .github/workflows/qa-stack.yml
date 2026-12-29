@@ -37,6 +37,10 @@ jobs:
   stack:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [life, checks, broken, sealed]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install ZFS
@@ -58,4 +62,4 @@ jobs:
           echo "::error::no commit on main has published images"
           exit 1
       - name: Run a QA stack beside a stand-in for the live one, on real ZFS
-        run: sudo BVQA_REQUIRE_ZFS=1 bash scripts/qa/test-stack.sh "$COMMIT"
+        run: sudo BVQA_REQUIRE_ZFS=1 bash scripts/qa/test-stack.sh "$COMMIT" ${{ matrix.part }}

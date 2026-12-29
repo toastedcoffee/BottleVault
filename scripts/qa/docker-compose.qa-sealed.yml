@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2025-2026 toastedcoffee
+#
+# Added to docker-compose.qa.yml while QA holds personal data: nothing can leave.
+# The egress proxy does not run, and the one network that is not internal, `lan`,
+# has no way out. qa_guards.py refuses to start without both.
+
+services:
+  backend:
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+
+  egress: !reset null
+
+networks:
+  lan:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
