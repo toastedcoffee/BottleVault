@@ -193,7 +193,9 @@ addresses are recorded in the access log.** Requests from the container's own
 healthcheck arrive on loopback and are excluded. Without Cloudflare — or for
 any client that reaches the published port directly instead of through
 Cloudflare — the `cc=` field reads `-`, not empty, and the line is otherwise
-an ordinary access-log entry.
+an ordinary access-log entry. A daily job can keep a count of requests per
+country after these lines are deleted (§11, "Scheduled jobs"); no address, page
+or browser goes into it.
 
 The country field is only as trustworthy as the ingress path: nothing stops a
 client that reaches nginx directly, bypassing Cloudflare, from setting its own
@@ -1490,7 +1492,8 @@ cd /mnt/<pool>/configs/bottlevault-ops       # your root-only directory
 mkdir -p scripts/ops
 for f in invite.sh suspend-user.sh revoke-sessions.sh delete-user.sh reset-password.sh \
          catalog-review.sh \
-         ops/match-ip.sh ops/nightly-pg-dump.sh ops/rotate-web-logs.sh ops/security-digest.sh; do
+         ops/match-ip.sh ops/nightly-pg-dump.sh ops/rotate-web-logs.sh ops/security-digest.sh \
+         ops/count-web-countries.sh; do
   curl -fsSLo "scripts/$f.new" "https://raw.githubusercontent.com/toastedcoffee/BottleVault/<commit-sha>/scripts/$f"
 done
 sha256sum scripts/*.new scripts/ops/*.new
@@ -1688,6 +1691,7 @@ Standard Output" and "Hide Standard Error" unchecked, so that output is emailed
 | Nightly database dump | daily 03:30 | `bash <ops dir>/scripts/ops/nightly-pg-dump.sh <dump dir> 14` (silent unless it fails) |
 | Security digest | daily 07:00 | `bash <ops dir>/scripts/ops/security-digest.sh --logs <stack>/data/logs/api --datasets <pool>/configs/stacks/bottlevault` |
 | Web log rotation | daily 03:45 | `bash <ops dir>/scripts/ops/rotate-web-logs.sh <stack>/data/logs/nginx 30` (silent unless it fails) |
+| Requests per country | daily 03:55, after the rotation | `bash <ops dir>/scripts/ops/count-web-countries.sh <stack>/data/logs/nginx <stack>/data/web-countries.tsv` (silent on success) |
 | Host guard | every minute | see §9 |
 
 The dump holds the database, not the photos, and stays on the same machine: it
@@ -1696,9 +1700,16 @@ password hash, so make it a root-only directory that no container mounts. The
 job keeps its own dumps for 14 days. To restore one, see §6, "Restoring a
 nightly dump".
 
-nginx does not rotate its own logs, so without the last job `access.log` and
+nginx does not rotate its own logs, so without the rotation job `access.log` and
 `error.log` grow forever. It renames them by date, has nginx start new ones, and
 deletes its renamed files once their last line is 30 days old (change the number
 if you like, and say the same in your privacy notice). The first run sets aside
 everything logged until then, which therefore stays for 30 days more. Use your
 `WEB_LOG_PATH` if you set one.
+
+The country job adds one row per finished day and country: `signed_in` counts
+successful API requests that needed a sign-in, `page_loads` loads of the app's
+pages, and `other` everything else in the access log. These are requests, not
+people: one person makes many, and automated scanners add to `page_loads` and
+`other`. Keep `web-countries.tsv` in the stack's dataset so that snapshots hold
+it, and if the rotation keeps another number of days, set `KEEP_DAYS` to match.
