@@ -24,6 +24,10 @@ data class RegisterRequest(
 
     @field:Size(max = 2048)
     val turnstileToken: String? = null,
+
+    /** The terms version the page showed when the person ticked the box; null: not accepted. */
+    @field:Size(max = 32)
+    val acceptedTermsVersion: String? = null,
 )
 
 data class LoginRequest(
@@ -37,6 +41,10 @@ data class LoginRequest(
 
     @field:Size(max = 2048)
     val turnstileToken: String? = null,
+
+    /** The terms version the page showed when the person ticked the box; null: not accepted. */
+    @field:Size(max = 32)
+    val acceptedTermsVersion: String? = null,
 )
 
 data class AuthResponse(
@@ -63,4 +71,6 @@ data class AuthConfigResponse(
     val registrationMode: String,
     val turnstileSiteKey: String?,
     val privacyUrl: String?,
+    val termsUrl: String?,
+    val termsVersion: String?,
 )
