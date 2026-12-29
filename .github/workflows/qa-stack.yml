@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2025-2026 toastedcoffee
+name: QA stack scripts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/qa/**'
+      - '.github/workflows/qa-stack.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/qa/**'
+      - '.github/workflows/qa-stack.yml'
+      # The QA copy runs this file, and refuses what it does not know in it.
+      - 'docker-compose.prod.yml'
+  schedule:
+    # Weekly: a new Docker, Compose or ZFS on the runner can break these too.
+    - cron: '43 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Lint
+        run: shellcheck scripts/qa/*.sh
+      - name: No attempt to reach the live stack gets through, and every guard is needed
+        run: sudo bash scripts/qa/test-guards.sh
+
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 50
+          # On a pull request the images to run are those of main, not of the PR.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install ZFS
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q zfsutils-linux
+          sudo modprobe zfs
+          zfs version
+      - name: Find the newest commit on main with published images
+        run: |
+          git fetch -q --depth 50 origin main
+          for sha in $(git rev-list FETCH_HEAD); do
+            if docker manifest inspect "ghcr.io/toastedcoffee/bottlevault-egress:$sha" >/dev/null 2>&1; then
+              echo "COMMIT=$sha" >> "$GITHUB_ENV"
+              echo "Testing with $sha"
+              exit 0
+            fi
+          done
+          echo "::error::no commit on main has published images"
+          exit 1
+      - name: Run a QA stack beside a stand-in for the live one, on real ZFS
+        run: sudo BVQA_REQUIRE_ZFS=1 bash scripts/qa/test-stack.sh "$COMMIT"
