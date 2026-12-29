@@ -46,6 +46,20 @@ updates:
       # superseded upstream. Closed PR #46 without this rule reopened weekly.
       - dependency-name: "org.gradle.toolchains.foojay-resolver-convention"
         versions: ["1.0.0"]
+      # CodeQL cannot analyze Kotlin 2.4.30 or later yet (CodeQL 2.27.7:
+      # "supports versions below 2.4.30"), so such a bump fails the java-kotlin
+      # check. 2.4.2x patches are still proposed. These are the three plugins
+      # in backend/build.gradle.kts, named as Dependabot names them.
+      # This holds back Dependabot security updates to these versions too, not
+      # only version updates; alerts are still raised.
+      # Remove all three once the CodeQL action in .github/workflows/codeql.yml
+      # ships a CodeQL that accepts the newer Kotlin.
+      - dependency-name: "jvm"
+        versions: ["[2.4.30,)"]
+      - dependency-name: "plugin.spring"
+        versions: ["[2.4.30,)"]
+      - dependency-name: "plugin.jpa"
+        versions: ["[2.4.30,)"]
 
   # Frontend container base image (nginx)
   - package-ecosystem: "docker"
