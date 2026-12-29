@@ -200,10 +200,13 @@ client that reaches nginx directly, bypassing Cloudflare, from setting its own
 `CF-IPCountry` header. Read `cc=` values with more caution on a deployment
 reachable outside the tunnel.
 
-No rotation is configured, so the log directory grows without bound. Lines are
-small — a few hundred bytes per request at most — but check the directory
-occasionally, not just the access log: `error.log` shares the mount and grows
-fastest during exactly the outages you'd want to notice.
+nginx does not rotate these logs itself, so the log directory keeps growing
+until you set up the daily "Web log rotation" job in §11. With that job, the
+files it renames are deleted once their last line is as old as the number of
+days the job is given (30 in §11). Lines are small — a few hundred bytes per
+request at most — but check the directory occasionally either way, not just the
+access log: `error.log` shares the mount and grows fastest during exactly the
+outages you'd want to notice.
 
 ```bash
 du -h data/logs/nginx/
