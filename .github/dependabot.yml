@@ -52,8 +52,9 @@ updates:
       # in backend/build.gradle.kts, named as Dependabot names them.
       # This holds back Dependabot security updates to these versions too, not
       # only version updates; alerts are still raised.
-      # Remove all three once the CodeQL action in .github/workflows/codeql.yml
-      # ships a CodeQL that accepts the newer Kotlin.
+      # Remove all three once the CodeQL that .github/workflows/codeql.yml runs
+      # accepts the newer Kotlin (the job log shows its version, which can be
+      # newer than the pinned action's default).
       - dependency-name: "jvm"
         versions: ["[2.4.30,)"]
       - dependency-name: "plugin.spring"
