@@ -16,6 +16,9 @@
 #
 # Use this when someone is locked out of their account. For everyday password
 # changes, use the Settings page in the app.
+#
+# Emails are matched without regard to capitals or surrounding spaces, however the
+# database stores them: versions before migration V11 kept them as they were typed.
 
 set -euo pipefail
 
@@ -35,13 +38,24 @@ if ! docker inspect -f '{{.State.Running}}' "$DB_CONTAINER" 2>/dev/null | grep -
   echo "Set DB_CONTAINER env var if your container is named differently." >&2
   exit 1
 fi
+# On standard error: other programs read standard output.
+echo "Working on database container '$DB_CONTAINER'." >&2
 
-# Verify the user exists before asking for a password
-EXISTS=$(docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -tAc \
-  "SELECT COUNT(*) FROM users WHERE email = '$(printf '%s' "$EMAIL" | sed "s/'/''/g")';")
+# psql variable substitution (:'var') keeps every value out of the SQL text.
+# NOTE: `:'var'` interpolation works when SQL is piped on stdin, not via -c.
+psql_exec() { docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -qtA "$@"; }
 
-if [[ "$EXISTS" != "1" ]]; then
+# Find the one account before asking for a password
+USER_ID=$(psql_exec -v "email=$EMAIL" <<'SQL'
+SELECT id FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM(:'email'));
+SQL
+)
+if [[ -z "$USER_ID" ]]; then
   echo "No user found with email: $EMAIL" >&2
+  exit 1
+fi
+if [[ "$USER_ID" == *$'\n'* ]]; then
+  echo "$(wc -l <<<"$USER_ID") accounts have the email $EMAIL, in different spellings. Nothing changed." >&2
   exit 1
 fi
 
@@ -73,18 +87,22 @@ if [[ -z "$HASH" || "$HASH" != \$2a\$10\$* ]]; then
   exit 1
 fi
 
-# Update the password using psql variable substitution (safe against injection).
-# NOTE: `:'var'` interpolation works when SQL is piped on stdin, but NOT when
-# passed via -c. We use a here-doc so psql parses the script and expands the
-# variables client-side before sending to the server.
-docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" \
-  -v "email=$EMAIL" -v "hash=$HASH" <<'SQL' > /dev/null
-UPDATE users SET password_hash = :'hash', updated_at = NOW() WHERE email = :'email';
--- Revoke all refresh sessions: whoever held the old credentials is logged
--- out as soon as their short-lived access token expires (15 minutes).
-DELETE FROM refresh_tokens
-WHERE user_id = (SELECT id FROM users WHERE email = :'email');
+# By id, and in one statement: both changes land together or not at all.
+# Revoking all refresh sessions logs out whoever held the old credentials as soon
+# as their short-lived access token expires (15 minutes).
+CHANGED=$(psql_exec -v "id=$USER_ID" -v "hash=$HASH" <<'SQL'
+WITH target AS (
+  UPDATE users SET password_hash = :'hash', updated_at = NOW() WHERE id = :'id'::uuid RETURNING id
+), gone AS (
+  DELETE FROM refresh_tokens WHERE user_id IN (SELECT id FROM target)
+)
+SELECT id FROM target;
 SQL
+)
+if [[ "$CHANGED" != "$USER_ID" ]]; then
+  echo "The account is no longer there. Nothing changed." >&2
+  exit 1
+fi
 
 echo "Password reset successfully for $EMAIL."
 echo "All refresh sessions revoked; access tokens expire within 15 minutes."

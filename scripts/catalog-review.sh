@@ -891,6 +891,12 @@ ERRORS=$(mktemp)
 trap 'rm -f "$ERRORS"' EXIT
 
 case "$COMMAND" in
+  list|find) ;;
+  # On standard error: other programs read standard output.
+  *) echo "Working on database container '$DB_CONTAINER'." >&2 ;;
+esac
+
+case "$COMMAND" in
   list) read_only "list_queue(:'status')" -v "status=$STATUS" ;;
   find)
     SHOWN="" NORMALIZED=""

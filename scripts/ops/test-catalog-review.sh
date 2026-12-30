@@ -484,7 +484,7 @@ SQL
   same "orphans are gone, whether pending or rejected" 'gone gone gone gone' "$(brand b1) $(brand b2) $(product f1) $(product f2)"
   same "shared and living users' rows stay, even unused" '2 3' "$(sql -c 'SELECT (SELECT count(*) FROM brands) || $$ $$ || (SELECT count(*) FROM products)')"
   ANSWER=n run purge-orphans
-  same "nothing to purge: no question, no error" "0 Nothing to purge." "$STATUS $OUT"
+  same "nothing to purge: no question, no error" "0 Working on database container '$DB_CONTAINER'."$'\n'"Nothing to purge." "$STATUS $OUT"
 }
 
 # --- Part 5: rename, hostile names --------------------------------------------------

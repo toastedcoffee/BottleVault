@@ -35,6 +35,9 @@ usage() { sed -n '6,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 psql_exec() { docker exec -i "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -tA "$@"; }
 
+# On standard error: other programs read the code from standard output.
+name_container() { echo "Working on database container '$DB_CONTAINER'." >&2; }
+
 cmd="${1:-}"
 [ -n "$cmd" ] || usage
 shift
@@ -62,6 +65,8 @@ case "$cmd" in
     case "$USES" in ''|*[!0-9]*|0) echo "--uses must be a positive whole number" >&2; exit 2 ;; esac
     case "$DAYS" in ''|*[!0-9]*|0) echo "--days must be a positive whole number" >&2; exit 2 ;; esac
     if [ "${#NOTE}" -gt 200 ]; then echo "--note must be at most 200 characters" >&2; exit 2; fi
+
+    name_container
 
     # 16 characters from the 32-letter alphabet = 80 bits. Each alphabet letter is
     # exactly one byte value, so keeping only those bytes is uniform. `|| true`
@@ -113,6 +118,7 @@ SQL
     if ! printf '%s' "$PREFIX" | grep -Eq '^[0-9a-f-]{4,36}$'; then
       echo "Give the id prefix shown by 'list' (at least 4 characters)." >&2; exit 2
     fi
+    name_container
     MATCHES=$(psql_exec -v "prefix=$PREFIX" <<'SQL'
 SELECT COUNT(*) FROM invite_codes WHERE id::text LIKE :'prefix' || '%' AND revoked_at IS NULL;
 SQL

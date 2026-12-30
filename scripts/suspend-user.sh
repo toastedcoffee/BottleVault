@@ -39,6 +39,8 @@ if ! docker inspect -f '{{.State.Running}}' "$DB_CONTAINER" 2>/dev/null | grep -
   echo "Database container '$DB_CONTAINER' is not running." >&2
   exit 1
 fi
+# On standard error: other programs read standard output.
+echo "Working on database container '$DB_CONTAINER'." >&2
 
 # Values go in as psql variables (:'name' quotes them), never spliced into SQL.
 if [ "$UNDO" -eq 1 ]; then

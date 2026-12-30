@@ -63,6 +63,8 @@ if ! docker inspect -f '{{.State.Running}}' "$DB_CONTAINER" 2>/dev/null | grep -
   echo "Set DB_CONTAINER env var if your container is named differently." >&2
   exit 1
 fi
+# On standard error: other programs read standard output.
+echo "Working on database container '$DB_CONTAINER'." >&2
 
 # psql variable substitution (:'var') keeps every value out of the SQL text.
 # NOTE: `:'var'` interpolation works when SQL is piped on stdin, not via -c.
