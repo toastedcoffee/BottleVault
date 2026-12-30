@@ -1518,7 +1518,7 @@ done
 | An account misbehaves | `bash scripts/suspend-user.sh user@example.com --reason "…"`: sign-in and token refresh are blocked, sessions end, and open tabs lose access within a minute. `bash scripts/suspend-user.sh --undo user@example.com` restores it |
 | Sign one account out everywhere | `bash scripts/revoke-sessions.sh user@example.com` (takes up to 15 minutes) |
 | Sign **everyone** out now | `bash scripts/revoke-sessions.sh --all` (asks you to type `ALL SESSIONS`), then rotate `JWT_SECRET` (below). The rotation is what cuts off access tokens at once |
-| Someone is locked out | `bash scripts/reset-password.sh user@example.com`: give the address in lower case. It asks for the new password twice and ends their sessions. The first run pulls `httpd:alpine` |
+| Someone is locked out | `bash scripts/reset-password.sh user@example.com` asks for the new password twice and ends their sessions. The first run pulls `httpd:alpine` |
 | Delete an account and its photos | `bash scripts/delete-user.sh user@example.com --uploads-dir /mnt/<pool>/configs/stacks/bottlevault/data/uploads` shows what it will delete and clear, then asks you to retype the address. Without `--uploads-dir` the photos stay on disk. Then run `bash scripts/catalog-review.sh purge-orphans` |
 
 Deleting an account also clears the address and note on the invite it signed up

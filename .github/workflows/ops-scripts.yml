@@ -8,6 +8,10 @@ on:
     paths:
       - 'scripts/ops/**'
       - 'scripts/delete-user.sh'
+      - 'scripts/invite.sh'
+      - 'scripts/reset-password.sh'
+      - 'scripts/revoke-sessions.sh'
+      - 'scripts/suspend-user.sh'
       # The catalog review is tested against the schema the API image migrates.
       - 'scripts/catalog-review.sh'
       - 'backend/src/main/resources/db/migration/**'
@@ -28,6 +32,10 @@ on:
     paths:
       - 'scripts/ops/**'
       - 'scripts/delete-user.sh'
+      - 'scripts/invite.sh'
+      - 'scripts/reset-password.sh'
+      - 'scripts/revoke-sessions.sh'
+      - 'scripts/suspend-user.sh'
       # The catalog review is tested against the schema the API image migrates.
       - 'scripts/catalog-review.sh'
       - 'backend/src/main/resources/db/migration/**'
@@ -55,13 +63,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Syntax
-        run: for f in scripts/ops/*.sh; do bash -n "$f" || exit 1; done
+        run: for f in scripts/*.sh scripts/ops/*.sh; do bash -n "$f" || exit 1; done
       - name: The IP hash contract matches the API's published vectors
         run: bash scripts/ops/match-ip.sh --self-test
       - name: The security digest counts what it should
         run: bash scripts/ops/test-security-digest.sh
       - name: Deleting an account clears what its invites say about them
         run: bash scripts/ops/test-delete-user.sh
+      - name: A password reset changes one account, however its address is spelled
+        run: bash scripts/ops/test-reset-password.sh
+      - name: The scripts that change data name the database container first
+        run: bash scripts/ops/test-container-line.sh
       # As root, as cron runs it on the host, with the log folder owned by 568.
       - name: Web log rotation loses no line and deletes only old files
         run: sudo bash scripts/ops/test-rotate-web-logs.sh
