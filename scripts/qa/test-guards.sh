@@ -186,7 +186,7 @@ case_live_dataset() {
   edit zfs.json 'x["snapshots"].append({"name": "tank/live@bvqa-one", "copy": "/nonexistent"})'
   live_now > "$B/live-before"
   sed -i 's#^DATASET=.*#DATASET=tank/live#' "$B/tools/qa-stack.conf"
-  for c in "up $SHA2" down "snapshot two" "rollback one" destroy; do
+  for c in "up $SHA2" down "snapshot two" "rollback one" "terms v1" "terms off" destroy; do
     # shellcheck disable=SC2086
     ANSWER=tank/live qa $c; refused 'not marked as the QA dataset'
   done
@@ -339,8 +339,10 @@ case_compose_project_file() { ready; served 'configs:
 case_environment() {
   ready
   export PG_DATA_PATH=$B/mnt/live/data/postgres UPLOADS_PATH=$B/mnt/live/data/uploads COMPOSE_PROJECT_NAME=bottlevault \
-    COMPOSE_FILE=/nonexistent DB_PASSWORD=x DATASET=tank/live ROOT=$B/mnt/live COMMIT=$SHA2 PORT=80 BIND=9.9.9.9 CHANGING=x TMP=$B/mnt/live CONF=/x
+    COMPOSE_FILE=/nonexistent DB_PASSWORD=x DATASET=tank/live ROOT=$B/mnt/live COMMIT=$SHA2 PORT=80 BIND=9.9.9.9 CHANGING=x TMP=$B/mnt/live CONF=/x \
+    TERMS_URL=https://left.over.example/ TERMS_VERSION=left-over
   qa up "$SHA1"; worked
+  api_terms '' ''
   python3 -I - "$B" <<'PY' || note "QA was started on the live folders"
 import json, sys
 b = sys.argv[1]
@@ -354,7 +356,7 @@ case_two_at_once() {
   flock "$B/run/lock" sleep 30 & local holder=$!
   sleep 0.5
   local c
-  for c in "up $SHA2" down "snapshot x" "rollback x" destroy; do
+  for c in "up $SHA2" down "snapshot x" "rollback x" "terms v1" "terms off" destroy; do
     # shellcheck disable=SC2086
     ANSWER=tank/qa qa $c; refused 'still running'
   done
@@ -591,10 +593,152 @@ case_test_unfinished() {
   qa up "$SHA1"; refused 'test --restore'
   qa snapshot two; refused 'test --restore'
   qa seed; refused 'test --restore'
+  qa terms v1; refused 'test --restore'
+  qa terms off; refused 'test --restore'
   qa test; refused 'test --restore'
   qa status; says 'a test did not finish'
 }
 case_own_snapshot_names() { running; qa snapshot test-start; refused "are QA's own"; qa snapshot before-load; refused "are QA's own"; }
+
+# --- The age and terms check ------------------------------------------------------------------
+
+state_file() { cat "$B/mnt/qa/stack/state"; }
+# api_terms URL VERSION: what the API that runs was given; both empty when the check is off.
+api_terms() {
+  local got
+  got=$(python3 -I - "$B/state/docker.json" <<'PY'
+import json, sys
+api = [c for c in json.load(open(sys.argv[1]))["containers"] if c["name"] == "/bv-qa-api"]
+print("|".join(api[0]["environment"].get(k) or "" for k in ("TERMS_URL", "TERMS_VERSION")) if api else "no API")
+PY
+)
+  [ "$got" = "$1|$2" ] || note "the API got '$got' and not '$1|$2'"
+}
+# A compose file from before the API got the two settings.
+no_terms() { sed '/TERMS_URL:/d; /TERMS_VERSION:/d' "$WORK/repo/docker-compose.prod.yml" > "$B/state/served/docker-compose.prod.yml"; }
+
+case_terms() {
+  local before other='http://qa.example.net:8080/a%20b/terms.html?lang=en'
+  running; before=$(state_file)
+  api_terms '' ''
+  qa status; worked; says '^Terms +not asked'
+  qa terms 2027-01-15; worked; says '2027-01-15'; api_terms https://example.com/terms 2027-01-15
+  qa status; worked; says '^Terms +version 2027-01-15, https://example.com/terms$'
+  # Another address, then only another version: the address stays.
+  qa terms v2 "$other"; worked; api_terms "$other" v2
+  qa terms v3; worked; api_terms "$other" v3
+  qa down; worked; qa up "$SHA1"; worked; api_terms "$other" v3
+  qa up "$SHA2"; worked; api_terms "$other" v3
+  qa up "$SHA1"; worked
+  qa terms OFF; worked; api_terms '' ''
+  [ "$(state_file)" = "$before" ] || note "switched off, the state file is not what it was: $(state_file)"
+  qa terms v4; worked; api_terms https://example.com/terms v4
+}
+case_terms_rollback() {
+  running; qa snapshot off; qa terms v1; worked; qa snapshot on; qa terms v2; worked
+  ANSWER=on qa rollback on; worked; api_terms https://example.com/terms v1
+  ANSWER=off qa rollback off; worked; api_terms '' ''
+}
+case_terms_stopped() {
+  running; qa down; worked
+  qa terms v1; worked; says 'next up'
+  if calls '^docker compose .* up' >/dev/null; then note "it started QA"; fi
+  qa status; says '^Terms +version v1,'
+  qa up "$SHA1"; worked; api_terms https://example.com/terms v1
+}
+case_terms_before_up() { ready; qa terms v1; refused 'first run: bash qa-stack.sh up'; }
+case_terms_usage() {
+  running
+  local c
+  for c in "" on "v1 https://example.com/ more" "off https://example.com/"; do
+    # shellcheck disable=SC2086
+    qa terms $c; refused '^Usage:'; [ "$RC" = 2 ] || note "exit code $RC, not 2"
+  done
+}
+# What the API would not start with, or what a shell or compose could take for more than text.
+# shellcheck disable=SC1003,SC2016
+case_terms_values() {
+  running
+  local v
+  for v in '' ' ' 'a b' -1 --help 'v/1' "$(printf 'a%.0s' {1..33})" 'é' $'v1\nMODE=sealed' '$(touch '"$B"'/pwned)' '${JWT_SECRET}' "v'1"; do
+    qa terms "$v"; refused 'version must be'
+  done
+  for v in '' example.com/terms ftp://example.com/ https:// https:///terms 'https://exa mple.com/' https://a_b.example/ \
+    https://-a.example/ https://example.1/ https://300.1.1.1/ https://user:pw@example.com/ https://example.com:port/ \
+    'https://example.com/%zz' 'https://example.com/#x' 'https://example.com/$(touch '"$B"'/pwned)' 'https://example.com/${JWT_SECRET}' \
+    'https://example.com/`id`' "https://example.com/'" 'https://example.com/"' 'https://example.com/\' $'https://example.com/\nMODE=sealed'; do
+    qa terms v1 "$v"; refused 'address must be'
+  done
+  for v in https://example.com http://192.0.2.7:81/t https://localhost/ 'https://a-b.example/x_y~z?a=b,c&d'; do
+    qa terms v1 "$v"; worked; api_terms "$v" v1
+  done
+  [ ! -e "$B/pwned" ] || note "a value was executed"
+}
+case_terms_unsupported() {
+  no_terms; running
+  qa terms v1; refused 'does not hand.*to the API'
+  qa status; says '^Terms +not asked'
+  qa terms off; worked
+  qa down; qa terms v1; refused 'does not hand.*to the API'
+  # The other way round: the check is on, and the next commit cannot do it.
+  rm "$B/state/served/docker-compose.prod.yml"
+  qa up "$SHA2"; worked; qa terms v1; worked
+  no_terms
+  qa up "${SHA1//1/3}"; not_started 'does not hand.*to the API'; says 'terms off'
+  api_terms https://example.com/terms v1
+}
+case_terms_half() {
+  running
+  sed '/TERMS_URL:/d' "$WORK/repo/docker-compose.prod.yml" > "$B/state/served/docker-compose.prod.yml"
+  qa up "$SHA2"; worked
+  qa terms v1; refused 'does not hand.*to the API'
+}
+# shellcheck disable=SC2016
+case_terms_fixed() {
+  ready
+  served '${TERMS_VERSION:-}' 'always-this'
+  qa up "$SHA1"; not_started 'does not hand.*to the API'
+}
+case_terms_state_bad() {
+  running; qa terms v1; worked
+  local good line
+  good=$(state_file)
+  for line in 'TERMS_VERSION=v 1' 'TERMS_VERSION=' "TERMS_VERSION=\$(touch $B/pwned)" "TERMS_VERSION=v1;touch $B/pwned"; do
+    printf '%s\n' "${good/TERMS_VERSION=v1/$line}" > "$B/mnt/qa/stack/state"
+    qa up "$SHA1"; refused 'bad value for TERMS_VERSION'
+  done
+  printf '%s\n' "${good/TERMS_URL=https/TERMS_URL=file}" > "$B/mnt/qa/stack/state"
+  qa up "$SHA1"; refused 'bad value for TERMS_URL'
+  for line in TERMS_URL TERMS_VERSION; do
+    grep -v "^$line=" <<<"$good" > "$B/mnt/qa/stack/state"
+    qa up "$SHA1"; refused 'only one of TERMS_URL and TERMS_VERSION'
+  done
+  [ ! -e "$B/pwned" ] || note "the state file was executed"
+}
+# The files as the scripts of commit a200d28 wrote them, letter for letter.
+case_terms_old_files() {
+  running; qa snapshot one; qa down
+  printf '%s\n' '# Written by qa-stack.sh init. To change it: destroy, then init again.' \
+    DATASET=tank/qa PORT=18080 SUBNET=172.29.253.0/24 > "$B/tools/qa-stack.conf"
+  printf '%s\n' "COMMIT=$SHA1" SCHEMA=14 "POSTGRES_IMAGE=postgres@sha256:$(printf 'cd%.0s' {1..32})" MODE=normal > "$B/old-state"
+  cp "$B/old-state" "$B/mnt/qa/stack/state"
+  sed -i '/^TERMS_/d' "$B/mnt/qa/stack/qa.env"
+  qa status; worked; says '^Terms +not asked'
+  qa up "$SHA1"; worked; api_terms '' ''
+  cmp "$B/old-state" "$B/mnt/qa/stack/state" || note "the state file has another form now"
+  qa terms v1; worked; api_terms https://example.com/terms v1
+  ANSWER=one qa rollback one; worked; api_terms '' ''
+}
+case_terms_sealed() {
+  running; qa down; sealed_state; qa up "$SHA1"; worked
+  qa terms v1; worked; api_terms https://example.com/terms v1; says 'QA HOLDS PERSONAL DATA'
+  grep -q '^MODE=sealed$' "$B/mnt/qa/stack/state" || note "QA is open again"
+  if grep -q '"/bv-qa-egress"' "$B/state/docker.json"; then note "the egress proxy is there"; fi
+}
+case_terms_memory() { running; little_memory; qa terms v1; refused 'MB of memory is free'; }
+case_cut_terms_on() { running; cut "before ^docker compose .* up" "" terms v1; api_terms https://example.com/terms v1; }
+case_cut_terms_started() { running; cut "after ^docker compose .* up" "" terms v1; api_terms https://example.com/terms v1; }
+case_cut_terms_off() { running; qa terms v1; cut "before ^docker compose .* up" "" terms off; api_terms '' ''; }
 
 # --- What the ops scripts get as `docker` -----------------------------------------------------
 
@@ -752,6 +896,15 @@ s_needed | qa_shim.py | for need in sorted(RUN_NEEDED - set(seen)): | for need i
 s_image | qa_shim.py | if rest[i] != image: | if False: | shim_run
 s_used | qa-checks.sh | [ "$found" = "$shim/docker" ] \|\| die | true \|\| die | ops_filtered
 s_two | qa_shim.py | if command != "exec" and len(rest) != i + 1: | if False: | shim_two
+terms_version | qa-stack.sh | [[ "$version" =~ ^($RE_TERMS_VERSION)$ ]] \|\| die | true \|\| die | terms_values
+terms_url | qa-stack.sh | [[ "$url" =~ ^($RE_TERMS_URL)$ ]] \|\| die | true \|\| die | terms_values
+terms_pair | qa-stack.sh | [ "${TERMS_URL:+set}" = "${TERMS_VERSION:+set}" ] | true | terms_state_bad
+terms_first_up | qa-stack.sh | [ -n "$COMMIT" ] \|\| die | true \|\| die | terms_before_up
+terms_passed_on | qa-stack.sh | guard_terms() { | guard_terms() { return 0; | terms_unsupported terms_half terms_fixed
+terms_before | qa-stack.sh |   guard_config\n  started\n |   started\n | terms_unsupported
+terms_stored | qa-stack.sh | if [ -n "$TERMS_VERSION" ]; then printf | if false; then printf | terms terms_rollback terms_stopped
+terms_memory | qa-stack.sh | then running=1 && check_memory; fi | then running=1; fi | terms_memory
+c_terms | qa_guards.py | if (env.get(key) or "") != wanted: | if False: | terms_unsupported terms_half terms_fixed
 c_configs | qa_guards.py | if set(k for k, v in item.items() if v) - {"name", "content"}: | if False: | compose_project_file
 LIST
 )

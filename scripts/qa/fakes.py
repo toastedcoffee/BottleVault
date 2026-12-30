@@ -107,6 +107,7 @@ def compose_up(d):
             "id": hashlib.sha256((name + str(time.time())).encode()).hexdigest(), "name": "/" + name,
             "image": svc["image"], "status": "running", "started": str(time.time()), "ports": ports,
             "mounts": [{"Type": "bind", "Source": v["source"]} for v in svc.get("volumes", [])],
+            "environment": svc.get("environment") or {},
             "labels": {"com.docker.compose.project": project, "com.docker.compose.service": key,
                        "com.docker.compose.project.working_dir": workdir}})
 
@@ -318,7 +319,7 @@ def fake_curl():
 def main():
     with open(path("calls.log"), "a", encoding="utf-8") as f:
         f.write(" ".join([TOOL] + ARGS) + "\n")
-    if TOOL == "docker" and any(k.startswith(("COMPOSE_", "PG_", "UPLOADS_", "DB_")) for k in os.environ):
+    if TOOL == "docker" and any(k.startswith(("COMPOSE_", "PG_", "UPLOADS_", "DB_", "TERMS_")) for k in os.environ):
         fail("the caller's environment reached docker", 9)
     maybe_kill("before")
     if TOOL == "iptables":

@@ -10,6 +10,7 @@ files or on standard input, and the verdict goes to standard output.
                                         subnets or folder?
   config      ... < config.json         does the resolved compose config stay
                                         inside QA?
+  terms       ... < config.json         does the API get exactly these two settings?
   fingerprint --facts DIR               every container that is not QA's
   others      --facts DIR               ids of running containers that are not QA's
   mine        --facts DIR KIND          ids of QA's containers or networks
@@ -343,6 +344,15 @@ def cmd_config(args):
     return out.finish()
 
 
+def cmd_terms(args):
+    out = Refusals()
+    env = json.load(sys.stdin)["services"]["backend"].get("environment") or {}
+    for key, wanted in (("TERMS_URL", args.url), ("TERMS_VERSION", args.version)):
+        if (env.get(key) or "") != wanted:
+            out.add("the API would get %s=%s" % (key, env.get(key) or ""))
+    return out.finish()
+
+
 def cmd_subnets(args):
     parts = split_block(qa_block(args.block))
     for key, subnet in parts.items():
@@ -371,6 +381,9 @@ def main():
     s.add_argument("--postgres-image", required=True)
     s.add_argument("--services", required=True)
     s.add_argument("--sealed", action="store_true")
+    s = sub.add_parser("terms")
+    s.add_argument("--url", required=True)
+    s.add_argument("--version", required=True)
     s = sub.add_parser("fingerprint")
     s.add_argument("--facts", required=True)
     s = sub.add_parser("others")
