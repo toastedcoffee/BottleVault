@@ -29,6 +29,8 @@
 #                          like JWT_SECRET). Unset = a random key per start, so the
 #                          hashes change on every restart
 #   PRIVACY_URL          — your privacy notice, linked from the registration form
+#   TERMS_URL            — your terms of use. Set together with TERMS_VERSION, or neither
+#   TERMS_VERSION        — the version in force, e.g. 2027-01-15 (DEPLOY.md §11)
 #   SWAGGER_ENABLED      — expose Swagger UI at /swagger-ui (default: false)
 #   ALLOWED_ORIGINS      — comma-separated public URLs for CORS (default: none — set when using a tunnel)
 #   PORT                 — host port for the web UI (default: 80)
@@ -136,6 +138,8 @@ services:
       TURNSTILE_EXPECTED_HOSTNAME: ${TURNSTILE_EXPECTED_HOSTNAME:-}
       IP_HASH_KEY: ${IP_HASH_KEY:-}
       PRIVACY_URL: ${PRIVACY_URL:-}
+      TERMS_URL: ${TERMS_URL:-}
+      TERMS_VERSION: ${TERMS_VERSION:-}
       # The API's only way off this host: every outbound call goes through the
       # egress proxy, which allows a short list of HTTPS hosts and nothing else.
       EGRESS_PROXY: http://egress:3128
