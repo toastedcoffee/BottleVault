@@ -25,6 +25,13 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # Vitest 5.1.2 cannot read the bytes of a Blob from jsdom 31.3.0, which
+      # fails the photo upload test in AddBottlePage.test.tsx. jsdom 31.2.0
+      # passes. Later jsdom releases are still proposed; remove this once
+      # 31.3.0 is superseded.
+      - dependency-name: "jsdom"
+        versions: ["31.3.0"]
 
   # Backend (Spring Boot + Kotlin via Gradle)
   - package-ecosystem: "gradle"
@@ -85,3 +92,9 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 3
+    groups:
+      # init, analyze and upload-sarif are one action and must move together:
+      # CodeQL fails when init and analyze are on different versions.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
