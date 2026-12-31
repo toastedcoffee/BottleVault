@@ -38,7 +38,7 @@ export function useCreateBrand() {
   return useMutation({
     mutationFn: (data: BrandCreateRequest) => brandsApi.create(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['brands'] });
+      void queryClient.invalidateQueries({ queryKey: ['brands'] });
     },
   });
 }

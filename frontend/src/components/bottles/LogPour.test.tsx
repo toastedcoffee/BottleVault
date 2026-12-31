@@ -70,7 +70,7 @@ describe('logging pours', () => {
       <LogPour bottle={makeBottle({ product: { ...makeBottle().product, type: 'WINE_RED' } })} />
     );
 
-    expect((screen.getByLabelText('Pour size') as HTMLSelectElement).value).toBe('5');
+    expect(screen.getByLabelText<HTMLSelectElement>('Pour size').value).toBe('5');
     // 5 oz of 750ml = 19.72% -> 60 - 19.72 -> 40
     expect(screen.getByText('Leaves 40%')).toBeInTheDocument();
   });

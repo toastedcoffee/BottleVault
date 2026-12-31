@@ -37,7 +37,7 @@ export function useCreateProduct() {
   return useMutation({
     mutationFn: (data: ProductCreateRequest) => productsApi.create(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['products'] });
+      void queryClient.invalidateQueries({ queryKey: ['products'] });
     },
   });
 }

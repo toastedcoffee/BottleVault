@@ -208,14 +208,14 @@ export default function AddBottlePage() {
         } catch (uploadErr) {
           // The bottle exists already. Open its edit page with the reason, where
           // the photo can be tried again.
-          navigate(`/inventory/${bottle.id}/edit`, {
+          void navigate(`/inventory/${bottle.id}/edit`, {
             state: { notice: `Bottle saved, but the photo was not: ${describeApiError(uploadErr)}` },
           });
           return;
         }
       }
 
-      navigate('/inventory');
+      void navigate('/inventory');
     } catch (err: unknown) {
       setError(describeError(err, 'Failed to add bottle'));
     }

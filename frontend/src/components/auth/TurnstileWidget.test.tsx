@@ -23,7 +23,7 @@ afterEach(() => {
 describe('TurnstileWidget', () => {
   it('renders with the site key and action, and reports tokens', async () => {
     const onToken = vi.fn();
-    await act(async () => { render(<TurnstileWidget siteKey="1x00000000000000000000AA" action="login" onToken={onToken} resetKey={0} />); });
+    await act(() => Promise.resolve(render(<TurnstileWidget siteKey="1x00000000000000000000AA" action="login" onToken={onToken} resetKey={0} />)));
     expect(options?.sitekey).toBe('1x00000000000000000000AA');
     expect(options?.action).toBe('login');
     act(() => options!.callback('token-1'));
@@ -33,15 +33,15 @@ describe('TurnstileWidget', () => {
   });
 
   it('asks Turnstile for a fresh token when resetKey changes', async () => {
-    const { rerender } = await act(async () =>
-      render(<TurnstileWidget siteKey="k" action="login" onToken={vi.fn()} resetKey={0} />));
+    const { rerender } = await act(() =>
+      Promise.resolve(render(<TurnstileWidget siteKey="k" action="login" onToken={vi.fn()} resetKey={0} />)));
     rerender(<TurnstileWidget siteKey="k" action="login" onToken={vi.fn()} resetKey={1} />);
     expect(window.turnstile!.reset).toHaveBeenCalledWith('widget-1');
   });
 
   it('removes the widget when it unmounts', async () => {
-    const { unmount } = await act(async () =>
-      render(<TurnstileWidget siteKey="k" action="register" onToken={vi.fn()} resetKey={0} />));
+    const { unmount } = await act(() =>
+      Promise.resolve(render(<TurnstileWidget siteKey="k" action="register" onToken={vi.fn()} resetKey={0} />)));
     unmount();
     expect(window.turnstile!.remove).toHaveBeenCalledWith('widget-1');
   });

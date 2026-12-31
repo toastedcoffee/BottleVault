@@ -24,7 +24,7 @@ export function useCreateBottle() {
   return useMutation({
     mutationFn: (data: BottleCreateRequest) => bottlesApi.create(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bottles'] });
+      void queryClient.invalidateQueries({ queryKey: ['bottles'] });
     },
   });
 }
@@ -35,7 +35,7 @@ export function useUpdateBottle() {
     mutationFn: ({ id, data }: { id: string; data: BottleUpdateRequest }) =>
       bottlesApi.update(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bottles'] });
+      void queryClient.invalidateQueries({ queryKey: ['bottles'] });
     },
   });
 }
@@ -46,7 +46,7 @@ export function useUpdateBottleStatus() {
     mutationFn: ({ id, status }: { id: string; status: BottleStatus }) =>
       bottlesApi.updateStatus(id, status),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bottles'] });
+      void queryClient.invalidateQueries({ queryKey: ['bottles'] });
     },
   });
 }
@@ -56,7 +56,7 @@ export function useDeleteBottle() {
   return useMutation({
     mutationFn: (id: string) => bottlesApi.delete(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bottles'] });
+      void queryClient.invalidateQueries({ queryKey: ['bottles'] });
     },
   });
 }
@@ -66,8 +66,8 @@ export function useUploadBottleImage() {
   return useMutation({
     mutationFn: ({ id, file }: { id: string; file: File }) => bottlesApi.uploadImage(id, file),
     onSuccess: (_data, vars) => {
-      queryClient.invalidateQueries({ queryKey: ['bottles'] });
-      queryClient.invalidateQueries({ queryKey: ['bottle-image', vars.id] });
+      void queryClient.invalidateQueries({ queryKey: ['bottles'] });
+      void queryClient.invalidateQueries({ queryKey: ['bottle-image', vars.id] });
     },
   });
 }
@@ -77,8 +77,8 @@ export function useDeleteBottleImage() {
   return useMutation({
     mutationFn: (id: string) => bottlesApi.deleteImage(id),
     onSuccess: (_data, id) => {
-      queryClient.invalidateQueries({ queryKey: ['bottles'] });
-      queryClient.invalidateQueries({ queryKey: ['bottle-image', id] });
+      void queryClient.invalidateQueries({ queryKey: ['bottles'] });
+      void queryClient.invalidateQueries({ queryKey: ['bottle-image', id] });
     },
   });
 }

@@ -40,7 +40,7 @@ export default function EditBottlePage() {
   // Shown once: drop it from history, so a reload or "back" does not repeat it.
   useEffect(() => {
     if ((location.state as { notice?: string } | null)?.notice) {
-      navigate(location.pathname, { replace: true, state: null });
+      void navigate(location.pathname, { replace: true, state: null });
     }
   }, [location.pathname, location.state, navigate]);
 
@@ -106,7 +106,7 @@ export default function EditBottlePage() {
           storageLocation: storageLocation || undefined,
         },
       });
-      navigate('/inventory');
+      void navigate('/inventory');
     } catch (err) {
       setError(describeApiError(err, 'Failed to update bottle'));
     }
