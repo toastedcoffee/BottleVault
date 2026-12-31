@@ -5,10 +5,13 @@ package com.bottlevault.auth
 import com.bottlevault.auth.dto.AuthResponse
 import com.bottlevault.auth.dto.RegisterRequest
 import com.bottlevault.support.AbstractPostgresIntegrationTest
+import io.jsonwebtoken.Jwts
 import tools.jackson.databind.ObjectMapper
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.MediaType
@@ -17,6 +20,8 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.util.Date
+import javax.crypto.spec.SecretKeySpec
 import kotlin.test.assertNotEquals
 
 /**
@@ -32,6 +37,9 @@ class AuthFlowIntegrationTest : AbstractPostgresIntegrationTest() {
 
     @Autowired
     lateinit var objectMapper: ObjectMapper
+
+    @Value("\${app.jwt.secret}")
+    lateinit var jwtSecret: String
 
     private val password = "password123"
     private lateinit var auth: AuthResponse
@@ -76,6 +84,28 @@ class AuthFlowIntegrationTest : AbstractPostgresIntegrationTest() {
         mockMvc.perform(
             get("/api/bottles").header("Authorization", "Bearer ${newAuth.accessToken}")
         ).andExpect(status().isOk)
+    }
+
+    @Test
+    fun `a compressed encrypted bearer token is answered like any invalid token`() {
+        // Claims that would sign this user in, under the app's own secret, so that
+        // only the form of the token can be what is wrong with it.
+        val encrypted = Jwts.builder()
+            .subject(auth.user.id)
+            .claim("type", "access")
+            .expiration(Date(System.currentTimeMillis() + 60_000))
+            .compressWith(Jwts.ZIP.DEF)
+            .encryptWith(SecretKeySpec(jwtSecret.toByteArray().copyOf(32), "AES"), Jwts.ENC.A256GCM)
+            .compact()
+
+        fun answer(token: String) = mockMvc
+            .perform(get("/api/bottles").header("Authorization", "Bearer $token"))
+            .andReturn().response
+            .let { listOf(it.status, it.errorMessage, it.contentAsString, it.headerNames.sorted()) }
+
+        val refused = answer(encrypted)
+        assertEquals(401, refused.first())
+        assertEquals(answer("not-a-token"), refused)
     }
 
     @Test
