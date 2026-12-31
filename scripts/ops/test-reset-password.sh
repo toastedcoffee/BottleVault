@@ -144,6 +144,19 @@ part() {
   # As when the shell that starts the script already has variables of these names.
   PASSWORD=left-over PASSWORD_CONFIRM=left-over changes "with PASSWORD already exported" "$2" user1@example.com 'new-password-exported'
 
+  # The app keeps spaces and tabs around a password, so the script has to as well.
+  changes "spaces in front" "$2" user1@example.com '   spaces-in-front'
+  same "spaces in front: it does not work without them" 'refused 0' "$(state "$2" 'spaces-in-front')"
+  changes "spaces at the end" "$2" user1@example.com 'spaces-at-the-end   '
+  same "spaces at the end: it does not work without them" 'refused 0' "$(state "$2" 'spaces-at-the-end')"
+  changes "a tab at each end" "$2" user1@example.com $'\ttabs-around-it\t'
+  same "a tab at each end: it does not work without them" 'refused 0' "$(state "$2" 'tabs-around-it')"
+  changes "short but for its spaces" "$2" user1@example.com '   abc   '
+  refuses "two that differ by a space" 'do not match' bystander@example.com 'new-password-4' 'new-password-4 '
+  # The app refuses a blank password at sign-in, so setting one would lock them out.
+  refuses "only spaces" 'only spaces or tabs' bystander@example.com '          '
+  refuses "only spaces and tabs" 'only spaces or tabs' bystander@example.com $'    \t    '
+
   # bcrypt reads 72 bytes and the app refuses more. An accented letter is two.
   local long accented
   long=$(printf 'a%.0s' {1..72})
