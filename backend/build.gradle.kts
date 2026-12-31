@@ -3,6 +3,20 @@
 import dev.detekt.gradle.plugin.getSupportedKotlinVersion
 import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
 
+// Floors for two libraries that only the build itself uses (neither ships): the
+// versions the plugins ask for have published vulnerabilities. Drop a line once
+// `./gradlew buildEnvironment` shows that version or a later one without it.
+buildscript {
+    dependencies {
+        constraints {
+            // Through the Kover plugin's HTML report
+            classpath("org.freemarker:freemarker:2.3.35")
+            // Through the Spring Boot plugin
+            classpath("org.apache.commons:commons-lang3:3.18.0")
+        }
+    }
+}
+
 plugins {
     id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
