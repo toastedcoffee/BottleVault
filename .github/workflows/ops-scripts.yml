@@ -101,5 +101,6 @@ jobs:
       # As root, as cron runs the backup. With mawk, because the server's awk may be that one.
       - name: An off-site copy restores in full, and nothing readable leaves the server
         run: |
+          sudo update-alternatives --set awk /usr/bin/mawk
           awk -W version 2>&1 | head -n 1 | grep -i mawk
           sudo bash scripts/ops/test-offsite.sh
