@@ -91,3 +91,15 @@ jobs:
         run: bash -n scripts/catalog-review.sh
       - name: Reviewing the catalog loses no bottle and shows nobody another user's text
         run: bash scripts/ops/test-catalog-review.sh
+
+  # A job of its own: it stops and kills things, and runs its parts side by side.
+  offsite-backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # As root, as cron runs the backup. With mawk, because the server's awk may be that one.
+      - name: An off-site copy restores in full, and nothing readable leaves the server
+        run: |
+          awk -W version 2>&1 | head -n 1 | grep -i mawk
+          sudo bash scripts/ops/test-offsite.sh
