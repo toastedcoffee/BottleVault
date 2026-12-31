@@ -7,8 +7,15 @@
                                         an invite code may come on standard input
   photos    --port N --accounts FILE    signs in to every account and loads every photo
   add       --port N --accounts FILE    adds a bottle with a photo to the first account
-  login     --port N --accounts FILE --index N    prints the answer's HTTP status
+  login     --port N --accounts FILE --index N    prints the answer's HTTP status,
+                                        and the reason where the site gives a code
+  keep      --port N --accounts FILE --index N --session FILE    signs in and keeps
+                                        the session in a file for its owner only
+  refresh   --port N --session FILE     goes on with that session; prints as login
   wrong     --port N                    one failed sign-in, for the security log
+
+Where the site asks for its terms, they are accepted. With --decline, login and
+register do not accept, and register then only prints the answer.
 
 It only ever talks to 127.0.0.1. FILE holds the made-up addresses and passwords.
 Nothing it prints contains an address, a password or a token.
@@ -18,6 +25,7 @@ import http.client
 import json
 import os
 import random
+import re
 import secrets
 import struct
 import sys
@@ -82,8 +90,37 @@ def upload(port, token, bottle):
            content_type="multipart/form-data; boundary=" + edge)
 
 
+TERMS = {}
+
+
+def config(port):
+    status, _, content = request(port, "GET", "/api/auth/config")
+    # A version from before invites does not know this address.
+    return json.loads(content) if status == 200 else {}
+
+
+def accepting(port, body):
+    """BODY, with the terms accepted if the site asks for that."""
+    if port not in TERMS:
+        TERMS[port] = config(port).get("termsVersion")
+    return dict(body, acceptedTermsVersion=TERMS[port]) if TERMS[port] else body
+
+
+def credentials(account):
+    return {"email": account["email"], "password": account["password"]}
+
+
+def answer(status, content):
+    """The HTTP status, and the site's own code for the reason if it gives one."""
+    try:
+        code = json.loads(content).get("code")
+    except (ValueError, AttributeError):
+        code = None
+    return "%d %s" % (status, code) if isinstance(code, str) and re.fullmatch("[a-z_]{1,40}", code) else str(status)
+
+
 def sign_in(port, account):
-    return expect(port, "POST", "/api/auth/login", {"email": account["email"], "password": account["password"]})["accessToken"]
+    return expect(port, "POST", "/api/auth/login", accepting(port, credentials(account)))["accessToken"]
 
 
 def add_bottle(port, token, product, notes):
@@ -113,9 +150,7 @@ def bottles_of(port, token):
 
 
 def cmd_mode(args):
-    status, _, content = request(args.port, "GET", "/api/auth/config")
-    # A version from before invites does not know this address.
-    print(json.loads(content)["registrationMode"] if status == 200 else "open")
+    print(config(args.port).get("registrationMode", "open"))
 
 
 def cmd_register(args):
@@ -125,7 +160,11 @@ def cmd_register(args):
     body = dict(account, displayName="QA " + tag)
     if code:
         body["inviteCode"] = code
-    token = expect(args.port, "POST", "/api/auth/register", body)["accessToken"]
+    if args.decline:
+        status, _, content = request(args.port, "POST", "/api/auth/register", body)
+        print(answer(status, content))
+        return
+    token = expect(args.port, "POST", "/api/auth/register", accepting(args.port, body))["accessToken"]
     accounts = read_accounts(args.accounts)
     accounts.append(account)
     write_accounts(args.accounts, accounts)
@@ -162,8 +201,29 @@ def cmd_add(args):
 
 
 def cmd_login(args):
-    account = read_accounts(args.accounts)[args.index]
-    print(request(args.port, "POST", "/api/auth/login", {"email": account["email"], "password": account["password"]})[0])
+    body = credentials(read_accounts(args.accounts)[args.index])
+    status, _, content = request(args.port, "POST", "/api/auth/login", body if args.decline else accepting(args.port, body))
+    print(answer(status, content))
+
+
+def write_session(path, token):
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(token)
+
+
+def cmd_keep(args):
+    body = accepting(args.port, credentials(read_accounts(args.accounts)[args.index]))
+    write_session(args.session, expect(args.port, "POST", "/api/auth/login", body)["refreshToken"])
+
+
+def cmd_refresh(args):
+    with open(args.session, encoding="utf-8") as f:
+        token = f.read()
+    status, _, content = request(args.port, "POST", "/api/auth/refresh", {"refreshToken": token})
+    if status == 200:
+        # Each one works once.
+        write_session(args.session, json.loads(content)["refreshToken"])
+    print(answer(status, content))
 
 
 def cmd_wrong(args):
@@ -172,11 +232,13 @@ def cmd_wrong(args):
 
 def main():
     p = argparse.ArgumentParser(prog="qa_client.py", allow_abbrev=False)
-    p.add_argument("command", choices=("mode", "register", "photos", "add", "login", "wrong"))
+    p.add_argument("command", choices=("mode", "register", "photos", "add", "login", "keep", "refresh", "wrong"))
     p.add_argument("--port", type=int, required=True)
     p.add_argument("--accounts", default="")
     p.add_argument("--index", type=int, default=0)
     p.add_argument("--email", default="")
+    p.add_argument("--session", default="")
+    p.add_argument("--decline", action="store_true")
     args = p.parse_args()
     try:
         globals()["cmd_" + args.command](args)

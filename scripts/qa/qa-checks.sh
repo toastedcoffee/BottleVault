@@ -78,14 +78,19 @@ run_ops() {
     WEB_CONTAINER=bv-qa-web EGRESS_CONTAINER=bv-qa-egress bash "$(ops_path "$script")" "$@"
 }
 
-# One more made-up account, with an invite where the site wants one.
+# An invite code where the site wants one, or nothing.
+invite_code() { # [EMAIL]
+  local code
+  [ "$(client mode)" = invite ] || return 0
+  fetch_ops
+  code=$(run_ops invite.sh create ${1:+--email "$1"} | sed -n 's/^ *Code: //p')
+  [ -n "$code" ] || die "invite.sh gave no code"
+  printf '%s' "$code"
+}
+# One more made-up account.
 register() { # [EMAIL]
-  local code=""
-  if [ "$(client mode)" = invite ]; then
-    fetch_ops
-    code=$(run_ops invite.sh create ${1:+--email "$1"} | sed -n 's/^ *Code: //p')
-    [ -n "$code" ] || die "invite.sh gave no code"
-  fi
+  local code
+  code=$(invite_code "$@") || return 1
   client register ${1:+--email "$1"} <<<"$code"
 }
 
@@ -286,7 +291,7 @@ step() {
   for n in $3; do
     if [ "${RESULT[$n]:-}" != PASS ]; then
       RESULT[$name]=SKIPPED
-      report "SKIPPED  $what: an earlier check it builds on did not pass"
+      report "SKIPPED  $what: an earlier check it builds on $([ "${RESULT[$n]:-}" = SKIPPED ] && echo 'was skipped' || echo 'did not pass')"
       return 0
     fi
   done
@@ -599,6 +604,60 @@ t_delete() {
   if [ -f "$(ops_path catalog-review.sh)" ]; then run_ops catalog-review.sh purge-orphans --yes; fi
 }
 
+# --- The age and terms check ----------------------------------------------------------------------
+
+# terms_on VERSION: starts QA again, asking for that version. The page is nobody's.
+terms_on() { TERMS_URL=$TERMS_PAGE TERMS_VERSION=$1; start_stack; }
+readonly ASKED="403 terms_required"
+
+t_terms() {
+  grep -q '^ *TERMS_VERSION:' "$ROOT/stack/commits/$COMMIT/docker-compose.prod.yml" || skip "this version has no terms check"
+  status_is 200 "sign-in while the check is off" login --index 1 --decline
+  client keep --index 1 --session "$TMP/session"
+  status_is 200 "going on with a session while the check is off" refresh --session "$TMP/session"
+  terms_on qa-1
+  status_is "$ASKED" "sign-in without accepting" login --index 1 --decline
+  status_is 400 "going on with a session from before" refresh --session "$TMP/session"
+  [ "$(ask 'SELECT count(*) FROM users WHERE terms_version IS NOT NULL OR terms_accepted_at IS NOT NULL')" = 0 ] \
+    || die "somebody counts as having accepted"
+}
+t_terms_stored() {
+  local changed
+  column_queries bottlevault > "$TMP/queries.terms"
+  sql bottlevault < "$TMP/queries.terms" > "$TMP/asked"
+  status_is 200 "sign-in, accepting" login --index 1
+  sql bottlevault < "$TMP/queries.terms" > "$TMP/accepted"
+  changed=$(changed_columns "$TMP/asked" "$TMP/accepted" | tr '\n' ' ')
+  [ "$changed" = "users.terms_accepted_at users.terms_version " ] || die "accepting changed these columns: ${changed:-none}"
+  [ "$(ask "SELECT count(*) FROM users WHERE terms_version = 'qa-1' AND terms_accepted_at BETWEEN NOW() - INTERVAL '10 minutes' AND NOW()")" = 1 ] \
+    || die "not exactly one account has the version and the time"
+  status_is 200 "the next sign-in, without being asked" login --index 1 --decline
+}
+t_terms_register() {
+  local code users
+  users=$(ask 'SELECT count(*) FROM users')
+  code=$(invite_code)
+  status_is "$ASKED" "registering without accepting" register --decline <<<"$code"
+  [ "$(ask 'SELECT count(*) FROM users')" = "$users" ] || die "it made an account all the same"
+  client register <<<"$code" || die "the invite of the refused attempt does not work any more"
+  [ "$(ask "SELECT terms_version FROM users ORDER BY created_at DESC LIMIT 1")" = qa-1 ] || die "the new account has not accepted"
+}
+t_terms_again() {
+  client keep --index 1 --session "$TMP/session"
+  status_is 200 "going on with a session after accepting" refresh --session "$TMP/session"
+  terms_on qa-2
+  status_is "$ASKED" "sign-in after a new version" login --index 1 --decline
+  status_is 400 "going on with a session from the version before" refresh --session "$TMP/session"
+  status_is 200 "sign-in, accepting the new version" login --index 1
+  status_is 200 "the next sign-in, without being asked" login --index 1 --decline
+}
+t_terms_off() {
+  TERMS_URL="" TERMS_VERSION=""
+  start_stack
+  # The first account never accepted anything.
+  status_is 200 "sign-in with the check off again" login --index 0 --decline
+}
+
 # --- Isolation ---------------------------------------------------------------------------------------
 
 t_hardening() {
@@ -728,6 +787,10 @@ cmd_test() {
   : > "$DETAILS"
   started
   zfs snapshot "$DATASET@$SNAP-test-start" || die "could not take the snapshot"
+  # The old version cannot ask for terms. What was set comes back with the snapshot.
+  # shellcheck disable=SC2034  # qa-stack.sh uses them
+  TERMS_URL="" TERMS_VERSION=""
+  write_state
 
   report "BottleVault QA report, $(date -u '+%F %H:%M') UTC"
   report "Docker $(dk version --format '{{.Server.Version}}'), Compose $(dk compose version --short), $(zfs version | head -n 1), bash ${BASH_VERSION%%(*}, $({ awk --version 2>/dev/null || awk -W version 2>&1; } | sed -n 1p)"
@@ -757,6 +820,11 @@ cmd_test() {
   step catalog      "catalog-review.sh: list, approve, rename, find" script_names t_catalog
   step delete       "delete-user.sh: one account and its photos, nothing else" script_names t_delete
   step revoke       "revoke-sessions.sh: one account, then everyone" script_names t_revoke
+  step terms        "Terms: an account from before must accept, its open session ends" current t_terms
+  step terms_stored "Terms: accepting stores the version and the time, nothing else" terms t_terms_stored
+  step terms_register "Terms: nobody registers without accepting, and no invite is lost" terms t_terms_register
+  step terms_again  "Terms: a new version asks everyone again" terms t_terms_again
+  step terms_off    "Terms: switched off, nobody is asked" terms t_terms_off
   step hardening    "Users, read-only disks, capabilities and limits are in force" current t_hardening
   step ways_out     "Only the web port and the egress proxy have a way out" current t_ways_out
   step out_of_reach "QA cannot reach other containers on this server" current t_live_out_of_reach

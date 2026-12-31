@@ -90,6 +90,7 @@ project that has no networks.
 | `up <commit-sha>` | Starts that version, or moves QA to it |
 | `status`, `logs [db\|api\|web\|egress]` | As named |
 | `snapshot <name>`, `rollback <name>` | Database, photos, logs and version, together. A rollback lists the newer snapshots it must delete, and asks |
+| `terms <version> [<url>]`, `terms off` | Switches the age and terms check on or off. See below |
 | `seed` | Three made-up accounts with bottles and photos. Their passwords are in a root-only file, whose path it prints |
 | `test` | Rehearses the upgrade and checks everything, then puts QA back as it was. See below |
 | `load-dump` | Puts a copy of the live database in QA, closed off. See below |
@@ -97,6 +98,33 @@ project that has no networks.
 | `destroy` | Deletes QA, its dataset and that dataset's snapshots, once you have typed the dataset's name |
 
 A command that was cut short can simply be run again. `status` says if there is one.
+
+## The age and terms check
+
+The API can ask everyone to confirm the minimum age and accept the terms
+(`TERMS_URL` and `TERMS_VERSION`, DEPLOY.md §11). In QA it does not ask until you
+switch it on:
+
+```bash
+bash qa-stack.sh terms 2027-01-15    # any name for the version
+bash qa-stack.sh terms 2027-02-01    # a new version: everyone is asked again
+bash qa-stack.sh terms off
+```
+
+The page people are asked to accept is `https://example.com/terms`, unless you give
+an address after the version. It is kept until you name another or use `terms off`.
+A version is 1 to 32 letters, digits, dots, underscores or dashes.
+
+Each change starts QA again. While the check is on, whoever has not accepted that
+version is signed out when the app next renews the session, within 15 minutes. If QA
+is stopped, the change counts from the next `up`. The setting stays through `down` and `up`, and goes back with the data
+on a `rollback`. `status` shows it.
+
+The commit that runs must support the check. If its compose file does not hand both
+settings to the API, `terms` refuses, and so does `up` while the check is on.
+
+`seed` accepts the terms for its accounts. To see what an existing account sees, seed
+first and then switch the check on.
 
 ## The test
 
@@ -108,8 +136,9 @@ bash qa-stack.sh test
 `test` sets QA's data aside in a snapshot and starts an old version (schema V9, or
 `--from <commit-sha>`) with made-up data. It upgrades that as DEPLOY.md §10 says and
 compares every column. It rolls back to the old version, upgrades again, and takes a
-nightly dump and restores it. Then it runs the ops scripts, checks the containers'
-limits, and tries to reach the server's other containers from inside QA, which must
+nightly dump and restores it. Then it runs the ops scripts and tries the age and
+terms check, with a version and page of its own, whatever you have set. It checks the
+containers' limits, and tries to reach the server's other containers from inside QA, which must
 fail. That last check opens a connection to each of their ports, and sends nothing.
 
 It takes some minutes and ends with a line `PASS`, `FAIL` or `SKIPPED` with a reason
@@ -159,6 +188,7 @@ different or cannot be found out:
   setting in the compose file is refused until these scripts know it.
 - Only root can change the scripts and the settings file. The settings are read,
   not run.
+- The API gets exactly the version and address of the terms that you set, or neither.
 - No other run is in progress.
 
 Containers and networks are stopped and removed one at a time, by id, after their
@@ -171,7 +201,8 @@ start time, image and state. If one changed, it says so in capitals and exits wi
 code 4. That can be an app that updated or restarted itself.
 
 If QA refuses because these scripts do not know something in a newer compose file,
-update the scripts. Do not work around it.
+update the scripts: replace the files, and keep `qa-stack.conf` and `reports/`. QA's
+data and snapshots stay. Do not work around a refusal.
 
 ## Remove it
 
@@ -188,6 +219,7 @@ The images stay on disk. The folder with the scripts is yours to delete.
   each guard in turn and expects a test to fail.
 - `test-stack.sh` runs the script for real beside a stand-in stack. CI does it on a
   real ZFS pool made from a file. One part breaks things on purpose, and `test` must
-  notice each.
+  notice each. Another sets QA up with the scripts of an earlier commit and goes on
+  with these.
 
 Both need Linux and root. Do not run them on the server.

@@ -13,6 +13,8 @@
 #   qa-stack.sh down                       stop QA, keep its data
 #   qa-stack.sh snapshot <name>
 #   qa-stack.sh rollback <name>            data, photos and version go back together
+#   qa-stack.sh terms <version> [<url>]    ask for the minimum age and these terms
+#   qa-stack.sh terms off                  do not ask (as after init)
 #   qa-stack.sh seed                       made-up accounts, bottles and photos
 #   qa-stack.sh test [--from <commit-sha>] rehearse an upgrade and check everything
 #   qa-stack.sh test --restore             undo a test that was cut short
@@ -55,6 +57,7 @@ readonly FILES=(qa-stack.sh qa-checks.sh qa_guards.py qa_shim.py qa_client.py do
 readonly CONF=$HERE/qa-stack.conf
 readonly UNFINISHED=$HERE/.unfinished
 readonly PRIVATE=private.log
+readonly TERMS_PAGE=https://example.com/terms    # reserved for examples: nobody's terms
 
 DATASET="" PORT=18080 SUBNET=172.29.253.0/24     # settings file
 ROOT=""                                          # the dataset's folder, asked from ZFS
@@ -62,6 +65,9 @@ COMMIT="" SCHEMA="" POSTGRES_IMAGE=""            # the state file in the dataset
 # normal, or while QA holds personal data: sealed (this server only can open the
 # site) or sealed-lan (the home network can). It goes back with the data.
 MODE=normal
+# What the API gets under these names; both empty: it asks nobody. In the state file
+# while the check is on, so this goes back with the data too.
+TERMS_URL="" TERMS_VERSION=""
 TMP="" OTHERS="" CHANGING=""
 
 say() { printf '%s\n' "$*"; }
@@ -129,7 +135,7 @@ qa_container() {
 }
 
 # --- Files with KEY=VALUE lines: read, never sourced -------------------------------------
-# read_values FILE "KEY REGEX" ...   sets the variables named KEY.
+# read_values FILE "KEY REGEX" ...   sets the variables named KEY. "?KEY" may be absent.
 read_values() {
   local file=$1 line key value rule found seen=" "
   shift
@@ -137,6 +143,7 @@ read_values() {
     case "$line" in ''|'#'*) continue ;; esac
     key=${line%%=*} value=${line#*=} found=""
     for rule in "$@"; do
+      rule=${rule#\?}
       if [ "${rule%% *}" = "$key" ] && [[ "$line" == *=* ]]; then found=${rule#* }; fi
     done
     [ -n "$found" ] || die "$file has a line it should not have. Refusing to use it."
@@ -146,6 +153,7 @@ read_values() {
     printf -v "$key" '%s' "$value"
   done < "$file"
   for rule in "$@"; do
+    [[ "$rule" != \?* ]] || continue
     [[ "$seen" == *" ${rule%% *} "* ]] || die "$file has no ${rule%% *}. Refusing to use it."
   done
 }
@@ -155,17 +163,28 @@ readonly RE_PORT='[1-9][0-9]{3,4}'
 readonly RE_SUBNET='[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.0/24'
 readonly RE_SHA='[0-9a-f]{40}'
 readonly RE_PG='postgres@sha256:[0-9a-f]{64}'
+# A part of what the API accepts (Terms.kt): nothing that a shell, compose or the
+# files here could read as more than text, and no version that looks like an option.
+readonly RE_TERMS_VERSION='[A-Za-z0-9._][A-Za-z0-9._-]{0,31}'
+readonly RE_LABEL='([A-Za-z0-9-]*[A-Za-z0-9])?'
+readonly RE_BYTE='(25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})'
+readonly RE_TERMS_URL="https?://(([A-Za-z0-9]$RE_LABEL\\.)*[A-Za-z]$RE_LABEL|($RE_BYTE\\.){3}$RE_BYTE)(:[0-9]{1,5})?(/([A-Za-z0-9._~+,=:@/?&-]|%[0-9A-Fa-f]{2})*)?"
 
 read_state() {
-  COMMIT="" SCHEMA="" POSTGRES_IMAGE="" MODE=normal
+  COMMIT="" SCHEMA="" POSTGRES_IMAGE="" MODE=normal TERMS_URL="" TERMS_VERSION=""
   [ -e "$ROOT/stack/state" ] || return 0
   { only_root_writes "$ROOT" && only_root_writes "$ROOT/stack" && only_root_writes "$ROOT/stack/state"; } \
     || die "the QA folder can be changed by someone other than root. Refusing to use it"
   read_values "$ROOT/stack/state" "COMMIT $RE_SHA" "SCHEMA [0-9]*" "POSTGRES_IMAGE $RE_PG" \
-    "MODE normal|sealed|sealed-lan"
+    "MODE normal|sealed|sealed-lan" "?TERMS_URL $RE_TERMS_URL" "?TERMS_VERSION $RE_TERMS_VERSION"
+  [ "${TERMS_URL:+set}" = "${TERMS_VERSION:+set}" ] \
+    || die "$ROOT/stack/state has only one of TERMS_URL and TERMS_VERSION. Refusing to use it"
 }
 write_state() {
-  printf '%s\n' "COMMIT=$COMMIT" "SCHEMA=$SCHEMA" "POSTGRES_IMAGE=$POSTGRES_IMAGE" "MODE=$MODE" > "$ROOT/stack/state.new"
+  {
+    printf '%s\n' "COMMIT=$COMMIT" "SCHEMA=$SCHEMA" "POSTGRES_IMAGE=$POSTGRES_IMAGE" "MODE=$MODE"
+    if [ -n "$TERMS_VERSION" ]; then printf '%s\n' "TERMS_URL=$TERMS_URL" "TERMS_VERSION=$TERMS_VERSION"; fi
+  } > "$ROOT/stack/state.new"
   mv -f "$ROOT/stack/state.new" "$ROOT/stack/state"
 }
 
@@ -281,6 +300,18 @@ guard_config() {
     printf '%s\n' "$out" >&2
     die "this commit's compose file would reach outside QA. Not started"
   }
+  guard_terms
+}
+
+# The API gets exactly the two settings chosen here. A commit from before the check
+# would run without it and say nothing.
+guard_terms() {
+  local hint="The scripts may need an update"
+  if [ -n "$TERMS_VERSION" ]; then
+    hint="That takes a commit from after both were added to it. If the check is on, switch it off first: bash qa-stack.sh terms off"
+  fi
+  guards terms --url "$TERMS_URL" --version "$TERMS_VERSION" < "$TMP/config.json" >&2 \
+    || die "this commit's compose file does not hand TERMS_URL and TERMS_VERSION to the API as they are set here. $hint"
 }
 
 # guard_typed WORD PROMPT: anything but the exact word, or no answer, stops here.
@@ -371,6 +402,7 @@ write_env() {
   {
     printf '%s\n' "DB_PASSWORD=$DB_PASSWORD" "JWT_SECRET=$JWT_SECRET" "IP_HASH_KEY=$IP_HASH_KEY" \
       "TUNNEL_TOKEN=unused-qa-starts-no-tunnel" "REGISTRATION_MODE=invite" \
+      "TERMS_URL=$TERMS_URL" "TERMS_VERSION=$TERMS_VERSION" \
       "POSTGRES_IMAGE=$POSTGRES_IMAGE" "EGRESS_IMAGE=$IMAGES-egress:$COMMIT" \
       "PG_DATA_PATH=$ROOT/data/postgres" "UPLOADS_PATH=$ROOT/data/uploads" \
       "WEB_LOG_PATH=$ROOT/data/logs/nginx" "API_LOG_PATH=$ROOT/data/logs/api" \
@@ -715,12 +747,53 @@ say_where() {
     sealed) say "QA is running on port $PORT, for this server itself only." ;;
     sealed-lan) say "QA is running on port $PORT of this server (http, home network only)." ;;
   esac
+  if [ -n "$TERMS_VERSION" ]; then say_terms; fi
   say_personal
 }
 say_personal() {
   [ "$MODE" != normal ] || return 0
   say "QA HOLDS PERSONAL DATA, copied from the live site. Nothing can leave it: barcode"
   say "lookups do not work. To remove the data: bash qa-stack.sh rollback before-load"
+}
+
+# Not in print_versions: that goes into the report, and the address may name a site.
+say_terms() {
+  if [ -n "$TERMS_VERSION" ]; then say "Terms     version $TERMS_VERSION, $TERMS_URL"; else say "Terms     not asked"; fi
+}
+
+cmd_terms() {
+  local version=${1:-} url=${2:-} running=0
+  [[ $# -eq 1 || $# -eq 2 ]] || usage
+  case "${version,,}" in
+    on) usage ;;
+    off) [ $# -eq 1 ] || usage; version="" ;;
+    *)
+      [[ "$version" =~ ^($RE_TERMS_VERSION)$ ]] || die "the version must be 1 to 32 letters, digits, dots, underscores or dashes, and not start with a dash"
+      if [ $# -eq 2 ]; then
+        [[ "$url" =~ ^($RE_TERMS_URL)$ ]] || die "the address must be a plain http or https address, such as $TERMS_PAGE"
+      fi ;;
+  esac
+  begin terms starting
+  guard_test_over
+  [ -n "$COMMIT" ] || die "first run: bash qa-stack.sh up <commit-sha>"
+  if [ -z "$version" ]; then TERMS_URL=""; else TERMS_URL=${url:-${TERMS_URL:-$TERMS_PAGE}}; fi
+  TERMS_VERSION=$version
+  guards mine --facts "$TMP/facts" containers > "$TMP/mine"
+  if grep -q ' running$' "$TMP/mine"; then running=1 && check_memory; fi
+  write_env
+  guard_config
+  started
+  if [ "$running" = 1 ]; then
+    say "Starting QA with the new setting"
+    fetch_commit
+    start_stack
+  else
+    write_state
+  fi
+  finished
+  say_terms
+  if [ "$running" = 0 ]; then say "QA is stopped. This counts from the next up."; fi
+  say_personal
 }
 
 cmd_status() {
@@ -734,6 +807,7 @@ cmd_status() {
   if [ -e "$UNFINISHED" ] && [ "$(head -c 4 "$UNFINISHED")" != test ]; then say "NOTE: the last '$(head -c 40 "$UNFINISHED")' did not finish. Run it again."; fi
   if [ -n "$COMMIT" ]; then print_versions; else say "QA has never been started."; fi
   say "Port      $PORT"
+  say_terms
   say_personal
   if grep -Fxq -- "$DATASET@$SNAP-test-start" <<<"$(own_snapshots)"; then say "NOTE: a test did not finish. Run: bash qa-stack.sh test --restore"; fi
   say "Containers:"
@@ -885,7 +959,7 @@ main() {
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
   case "$cmd" in
-    check|init|up|status|logs|down|snapshot|rollback|destroy) "cmd_$cmd" "$@" ;;
+    check|init|up|status|logs|down|snapshot|rollback|terms|destroy) "cmd_$cmd" "$@" ;;
     seed|test|load-dump)
       # Read only once it is known that nobody else could have written it.
       guard_root

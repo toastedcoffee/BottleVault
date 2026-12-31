@@ -6,11 +6,12 @@
 #
 # Usage (Linux, as root, on a machine without a BottleVault stack; needs Docker,
 # python3, curl and internet access):
-#   bash scripts/qa/test-stack.sh <commit-sha> [life|checks|broken|sealed]
+#   bash scripts/qa/test-stack.sh <commit-sha> [life|checks|broken|sealed|older]
 #
 # life: init to destroy. checks: seed and test. broken: test must notice what is
-# broken on purpose. sealed: load-dump. Without a name: all four, one by one. Side
-# by side they need a machine each, because QA's names are fixed.
+# broken on purpose. sealed: load-dump. older: a QA that was set up by the scripts
+# of an earlier commit. Without a name: all five, one by one. Side by side they need
+# a machine each, because QA's names are fixed.
 #
 # The commit must have published images. With a ZFS kernel module it makes a pool
 # from a file and tests on real ZFS; without one it uses the folder-copying
@@ -22,9 +23,9 @@ set -uo pipefail
 export LC_ALL=C
 
 HERE=$(dirname "$(readlink -f "$0")")
-COMMIT=${1:?usage: test-stack.sh <commit-sha> [life|checks|broken|sealed]}
+COMMIT=${1:?usage: test-stack.sh <commit-sha> [life|checks|broken|sealed|older]}
 PART=${2:-all}
-case "$PART" in life|checks|broken|sealed|all) ;; *) echo "there is no part $PART" >&2; exit 2 ;; esac
+case "$PART" in life|checks|broken|sealed|older|all) ;; *) echo "there is no part $PART" >&2; exit 2 ;; esac
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 if docker ps -a --format '{{.Names}}' | grep -E '^(bottlevault-|bv-qa-)'; then
   echo "this machine has a BottleVault stack: not testing here" >&2; exit 2
@@ -80,7 +81,8 @@ fi
 QA=$POOL/qa ROOT=$BASE/mnt/$POOL/qa LIVE=$BASE/mnt/$POOL/live
 
 install -d -m 700 "$TOOLS"
-find "$HERE" -maxdepth 1 -type f ! -name 'test-*' ! -name fakes.py ! -name '*.md' -exec install -m 600 {} "$TOOLS/" \;
+install_tools() { find "$HERE" -maxdepth 1 -type f ! -name 'test-*' ! -name fakes.py ! -name '*.md' -exec install -m 600 {} "$TOOLS/" \;; }
+install_tools
 
 # --- The stand-in for the live stack ----------------------------------------------------------
 mkdir "$LIVE/db"
@@ -144,6 +146,9 @@ x = json.load(open(f)); x["datasets"][name] = {"mountpoint": folder}; json.dump(
 # What a killed run had started goes on for a while, and holds the lock meanwhile.
 let_go() { flock -w 240 /run/bv-qa-stack.lock true || fail "the killed run never let go of the lock"; }
 report_file() { find "$TOOLS/reports" -name '????????-??????.txt' | sort | tail -n 1; }
+# What the site says it asks for: "<version> <address>", or "null null".
+terms() { curl -s --max-time 10 "http://127.0.0.1:$PORT/api/auth/config" | python3 -I -c 'import json,sys; x = json.load(sys.stdin); print(x.get("termsVersion") or "null", x.get("termsUrl") or "null")'; }
+accepted() { sql "select count(*) from users where terms_version = '$1' and terms_accepted_at is not null"; }
 counts() { sql "select (select count(*) from users) || ' ' || (select count(*) from bottles) || ' ' || (select count(*) from marker)"; }
 
 # --- life: init to destroy ------------------------------------------------------------------------
@@ -217,7 +222,11 @@ part_checks() {
   begin_part checks
   sql "create table marker as select 1 as n" >/dev/null
   refuses "seed takes no arguments" 'Usage' "" seed --now
+  check "nobody is asked for terms" [ "$(terms)" = "null null" ]
+  does "terms: on" "" terms 2027-01-15 https://qa.example.net/our-terms
+  check "the site asks for them" [ "$(terms)" = "2027-01-15 https://qa.example.net/our-terms" ]
   does "seed" "" seed
+  check "the three accounts have accepted" [ "$(accepted 2027-01-15)" = 3 ]
   check "three accounts with two bottles each" [ "$(counts)" = "3 6 1" ]
   check "every bottle has its photo" [ "$(find "$ROOT/data/uploads" -type f | wc -l)" = 6 ]
   check "the passwords are readable by root only" [ "$(stat -c '%a %u' "$ROOT/stack/accounts.json")" = "600 0" ]
@@ -231,11 +240,12 @@ part_checks() {
   check "the report ends well" grep -q '^RESULT: nothing failed' "$report"
   # The two that need something this machine may not have.
   check "nothing but the host guard was skipped" [ "$(grep '^SKIPPED' "$report" | grep -vc 'The host guard')" = 0 ]
-  check "all 27 checks are in it" [ "$(grep -Ec '^(PASS|FAIL|SKIPPED) ' "$report")" = 27 ]
+  check "all 32 checks are in it" [ "$(grep -Ec '^(PASS|FAIL|SKIPPED) ' "$report")" = 32 ]
+  check "it does not name the page with the terms" not grep -q 'our-terms\|qa\.example' "$report"
   check "it names no address, dataset, folder or host" not grep -Eq "@example|$POOL|$BASE|$(uname -n)|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$report"
   check "and no secret" not grep -Fqf <(sed 's/^[A-Z_]*=//' "$ROOT/stack/secrets") "$report"
   check "QA has its own data back" [ "$(counts; sha256sum "$ROOT/stack/accounts.json")" = "$before" ]
-  check "and runs again" [ "$(health /api/auth/config)" = 200 ]
+  check "and runs again, asking for its own terms" [ "$(terms)" = "2027-01-15 https://qa.example.net/our-terms" ]
   check "no snapshot of the test is left" [ -z "$(zfs list -H -t snapshot -o name -s createtxg -d 1 "$QA")" ]
 
   # Cut short in the middle, with SIGKILL.
@@ -259,8 +269,9 @@ part_checks() {
 part_broken() {
   local report
   begin_part broken
-  # After the upgrade one note is lost, one photo is gone, the API has a way out,
-  # and a script names a live container.
+  # After the upgrade one note is lost, one photo is gone, the API has a way out, and
+  # a script names a live container. Accepting the terms changes a name as well, a
+  # refused registration costs its invite, and a new version of the terms asks nobody.
   python3 -I - "$TOOLS/qa-checks.sh" <<'PY'
 import sys
 f = sys.argv[1]; s = open(f).read()
@@ -272,7 +283,10 @@ put('t_upgrade() { upgrade; ', 'ask "UPDATE bottles SET notes = NULL WHERE id = 
 put('t_upgrade_again() { ', 'rm -f -- "$(find "$ROOT/data/uploads" -type f | head -n 1)"; ')
 put('t_ways_out() {\n', '  dk network connect bv-qa_egress_out "$(qa_container backend)"\n')
 put('t_script_names() {\n', '  fetch_ops; echo "docker stop bottlevault-db" >> "$(ops_path delete-user.sh)"\n')
-put('t_dump() {\n', '  dk exec "$(qa_container postgres)" psql -U bottlevault -c "ALTER USER bottlevault PASSWORD NULL" >/dev/null; false\n')
+put('t_dump() {\n', '  false\n')
+put('"sign-in, accepting" login --index 1\n', '  ask "UPDATE users SET display_name = \'x\' WHERE terms_version IS NOT NULL"\n')
+put('register --decline <<<"$code"\n', '  ask "UPDATE invite_codes SET use_count = max_uses"\n')
+put('  terms_on qa-2\n', '  ask "UPDATE users SET terms_version = \'qa-2\', terms_accepted_at = now()"\n')
 open(f, "w").write(s)
 PY
   qa "" test
@@ -285,6 +299,9 @@ PY
   says "a script with a live name is noticed" '^FAIL +The ops scripts can all.*delete-user'
   says "and the scripts are not run then" '^SKIPPED +delete-user'
   says "a failing dump is noticed" '^FAIL +nightly-pg-dump'
+  says "more than the acceptance changing is noticed, by its column" '^FAIL +Terms: accepting stores.*users\.display_name'
+  says "a lost invite is noticed" '^FAIL +Terms: nobody registers'
+  says "a new version that asks nobody is noticed" '^FAIL +Terms: a new version.*HTTP 200 instead'
   says "checks after a failure still run" '^PASS +Users, read-only'
   says "the result says so" '^RESULT: something FAILED'
   check "QA runs again" [ "$(health /api/auth/config)" = 200 ]
@@ -374,8 +391,49 @@ sealed_off() { # ADDRESS
   docker exec bvqa-standin-web wget -q -T 10 -O /dev/null http://1.1.1.1/ >/dev/null 2>&1
 }
 
+# --- older: set up by the scripts of an earlier commit ----------------------------------------------------
+# From before QA could ask for terms. The compose file of that commit cannot either.
+everything() { counts; cat "$ROOT/stack/state" "$TOOLS/qa-stack.conf"; sha256sum "$ROOT/stack/accounts.json"; }
+part_older() {
+  local old=a200d28858caf314c58acffd820c04c9302ddacc f before report
+  for f in "$TOOLS"/*; do
+    curl -fsSL --proto '=https' --max-time 60 -o "$f" "https://raw.githubusercontent.com/toastedcoffee/BottleVault/$old/scripts/qa/${f##*/}" || fail "could not fetch $f"
+  done
+  check "these are the older scripts" not grep -q TERMS "$TOOLS/qa-stack.sh"
+  begin_part older "$old"
+  sql "create table marker as select 1 as n" >/dev/null
+  does "seed" "" seed
+  does "snapshot" "" snapshot by-old
+  before=$(everything)
+
+  install_tools
+  check "these are the new ones" grep -q TERMS "$TOOLS/qa-stack.sh"
+  does "status" "" status
+  check "it says that nobody is asked" grep -Eq '^Terms +not asked' <<<"$OUT"
+  does "up" "" up "$old"
+  check "data, settings and state are the same" [ "$(everything)" = "$before" ]
+  refuses "that commit cannot ask for terms" 'does not hand.*to the API' "" terms v1
+  check "and still asks for none" [ "$(terms)" = "null null" ]
+  does "test" "" test
+  report=$(report_file)
+  check "all 32 checks are in the report" [ "$(grep -Ec '^(PASS|FAIL|SKIPPED) ' "$report")" = 32 ]
+  check "those about terms were skipped" [ "$(grep -c '^SKIPPED  *Terms: ' "$report")" = 5 ]
+  check "with the reason" grep -q 'this version has no terms check' "$report"
+  check "data, settings and state are the same" [ "$(everything)" = "$before" ]
+
+  does "up to the commit under test" "" up "$COMMIT"
+  does "terms: on" "" terms v1
+  check "the site asks for them" [ "$(terms)" = "v1 https://example.com/terms" ]
+  does "seed" "" seed
+  check "only the new accounts have accepted" [ "$(accepted v1) $(counts)" = "3 6 12 1" ]
+  does "rollback to the older scripts' snapshot" by-old rollback by-old
+  check "data, settings and state are the same" [ "$(everything)" = "$before" ]
+  check "nobody is asked for terms" [ "$(terms)" = "null null" ]
+  end_part
+}
+
 if [ "$PART" = all ]; then
-  for part in life checks broken sealed; do "part_$part"; done
+  for part in life checks broken sealed older; do "part_$part"; done
 else "part_$PART"; fi
 check "the stand-in live stack never changed" standin_same
 
