@@ -29,9 +29,23 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Run backend tests
+      - name: Run backend tests, with coverage floors
         working-directory: ./backend
-        run: ./gradlew test
+        run: ./gradlew test koverHtmlReport koverXmlReport koverVerify
+      - name: Static analysis (detekt)
+        # Also after a test failure, so one run shows both.
+        if: ${{ !cancelled() }}
+        working-directory: ./backend
+        run: ./gradlew detekt
+      - name: Upload the coverage and detekt reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-reports
+          path: |
+            backend/build/reports/kover/
+            backend/build/reports/detekt/
+          retention-days: 14
 
   frontend-check:
     runs-on: ubuntu-latest
@@ -54,6 +68,13 @@ jobs:
       - name: Test, with coverage floors
         working-directory: ./frontend
         run: npm run test:coverage
+      - name: Upload the coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          retention-days: 14
       - name: Build
         working-directory: ./frontend
         run: npm run build
@@ -166,6 +187,43 @@ jobs:
         with:
           sarif_file: trivy-web.sarif
           category: trivy-web
+      # A list of what each published image holds (SPDX), so that a new advisory
+      # can be checked against it. Report-only, like the scans. Not attested: a
+      # list can be made again from the published image.
+      - name: List what the API image holds
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/toastedcoffee/bottlevault-api:${{ github.sha }}
+          format: spdx-json
+          output: sbom-api.spdx.json
+      - name: List what the web image holds
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/toastedcoffee/bottlevault-web:${{ github.sha }}
+          format: spdx-json
+          output: sbom-web.spdx.json
+      # Trivy cannot see the npm packages inside the web image's JavaScript
+      # bundle, so those come from the lockfile it was built from. The development
+      # dependencies are taken out of a copy first, because `npm sbom --omit=dev`
+      # also leaves out react and react-dom, which are in the bundle.
+      - name: Set up Node
+        continue-on-error: true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - name: List the npm packages in the web bundle
+        continue-on-error: true
+        run: |
+          d="$RUNNER_TEMP/web-bundle"
+          mkdir -p "$d"
+          cp frontend/package.json frontend/package-lock.json "$d/"
+          cd "$d"
+          npm pkg delete devDependencies
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm sbom --package-lock-only --sbom-format=spdx > sbom-web-bundle.spdx.json
+          cp sbom-web-bundle.spdx.json "$GITHUB_WORKSPACE/"
       # The egress image is Alpine's Squid (GPL-2.0-or-later) and other GPL/LGPL
       # packages, so publishing it means publishing their complete corresponding
       # source from the same place: the same registry and tags, plus "-source".
@@ -218,3 +276,18 @@ jobs:
         with:
           sarif_file: trivy-egress.sarif
           category: trivy-egress
+      - name: List what the egress image holds
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/toastedcoffee/bottlevault-egress:${{ github.sha }}
+          format: spdx-json
+          output: sbom-egress.spdx.json
+      - name: Upload the package lists
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom-*.spdx.json
+          retention-days: 90

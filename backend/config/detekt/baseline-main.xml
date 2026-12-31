@@ -1,0 +1,193 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ClassNaming:V8__backfill_normalized_names.kt:V8__backfill_normalized_names : BaseJavaMigration</ID>
+    <ID>ComplexCondition:ImageProcessor.kt:ImageProcessor$w &lt;= 0 || h &lt;= 0 || w &gt; maxSide || h &gt; maxSide || w.toLong() * h &gt; pixelCap</ID>
+    <ID>CyclomaticComplexMethod:BarcodeService.kt:BarcodeService$fun lookupBarcode: BarcodeLookupResponse</ID>
+    <ID>CyclomaticComplexMethod:CatalogImporter.kt:CatalogImporter$private fun importProducts</ID>
+    <ID>CyclomaticComplexMethod:TurnstileVerifier.kt:TurnstileVerifier$fun requireHuman</ID>
+    <ID>InstanceOfCheckForException:BottleImageService.kt:BottleImageService$e !is RateLimitedException</ID>
+    <ID>LongMethod:CatalogImporter.kt:CatalogImporter$private fun importProducts</ID>
+    <ID>LongParameterList:AuthService.kt:AuthService</ID>
+    <ID>LongParameterList:BarcodeService.kt:BarcodeService</ID>
+    <ID>LongParameterList:Bottle.kt:Bottle</ID>
+    <ID>LongParameterList:BottleController.kt:BottleController$@GetMapping fun getBottles: PageResponse&lt;BottleResponse&gt;</ID>
+    <ID>LongParameterList:BottleImageService.kt:BottleImageService</ID>
+    <ID>LongParameterList:BottleService.kt:BottleService$fun getBottles: PageResponse&lt;BottleResponse&gt;</ID>
+    <ID>LongParameterList:Brand.kt:Brand</ID>
+    <ID>LongParameterList:ImageProcessor.kt:ImageProcessor</ID>
+    <ID>LongParameterList:ImportReport.kt:ImportReport$fun collision</ID>
+    <ID>LongParameterList:InviteCode.kt:InviteCode</ID>
+    <ID>LongParameterList:LogFiles.kt:RollingLogFile$fun attach</ID>
+    <ID>LongParameterList:Product.kt:Product</ID>
+    <ID>LongParameterList:RateLimitFilter.kt:RateLimitFilter</ID>
+    <ID>LongParameterList:User.kt:User</ID>
+    <ID>LongParameterList:UserRepository.kt:UserRepository$@Modifying @Query( value = """ INSERT INTO users (id, email, password_hash, display_name, default_currency, measurement_unit, created_at, updated_at, invite_code_id, terms_version, terms_accepted_at) VALUES (:id, :email, :passwordHash, :displayName, :defaultCurrency, :measurementUnit, :createdAt, :updatedAt, :inviteCodeId, :termsVersion, :termsAcceptedAt) ON CONFLICT DO NOTHING """, nativeQuery = true, ) fun insertIfEmailFree: Int</ID>
+    <ID>LoopWithTooManyJumpStatements:BarcodeService.kt:BarcodeService$for</ID>
+    <ID>LoopWithTooManyJumpStatements:CatalogImporter.kt:CatalogImporter$for</ID>
+    <ID>LoopWithTooManyJumpStatements:NormalizeNames.kt:for</ID>
+    <ID>MagicNumber:AuthController.kt:AuthController$60</ID>
+    <ID>MagicNumber:BarcodeProvider.kt:AbvParser$100.0</ID>
+    <ID>MagicNumber:BottleDtos.kt:BottleCreateRequest$100</ID>
+    <ID>MagicNumber:BottleDtos.kt:BottleCreateRequest$5</ID>
+    <ID>MagicNumber:BottleDtos.kt:BottleUpdateRequest$100</ID>
+    <ID>MagicNumber:BottleDtos.kt:BottleUpdateRequest$5</ID>
+    <ID>MagicNumber:BottleImageService.kt:BottleImageService$1024</ID>
+    <ID>MagicNumber:BottleImageService.kt:BottleImageService$413</ID>
+    <ID>MagicNumber:BottleService.kt:BottleService$422</ID>
+    <ID>MagicNumber:CatalogImportCommand.kt:CatalogImportCommand$1_000_000</ID>
+    <ID>MagicNumber:Cidr.kt:Cidr$8</ID>
+    <ID>MagicNumber:GlobalExceptionHandler.kt:GlobalExceptionHandler$400</ID>
+    <ID>MagicNumber:GlobalExceptionHandler.kt:GlobalExceptionHandler$403</ID>
+    <ID>MagicNumber:GlobalExceptionHandler.kt:GlobalExceptionHandler$404</ID>
+    <ID>MagicNumber:GlobalExceptionHandler.kt:GlobalExceptionHandler$409</ID>
+    <ID>MagicNumber:GlobalExceptionHandler.kt:GlobalExceptionHandler$413</ID>
+    <ID>MagicNumber:IdentifierHasher.kt:IdentifierHasher$16</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$0x0A</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$0x1A</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$0x47</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$0x4E</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$0x50</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$10</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$12</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$1_000_000</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$3</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$4</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$422</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$5</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$6</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$7</ID>
+    <ID>MagicNumber:ImageProcessor.kt:ImageProcessor$8</ID>
+    <ID>MagicNumber:ImportReport.kt:ImportReport$79</ID>
+    <ID>MagicNumber:ImportReport.kt:ImportReport$80</ID>
+    <ID>MagicNumber:IpAddresses.kt:IpAddresses$0xff</ID>
+    <ID>MagicNumber:IpAddresses.kt:IpAddresses$4</ID>
+    <ID>MagicNumber:IpAddresses.kt:IpAddresses$45</ID>
+    <ID>MagicNumber:IpAddresses.kt:IpAddresses$8</ID>
+    <ID>MagicNumber:JwtAuthenticationFilter.kt:JwtAuthenticationFilter$7</ID>
+    <ID>MagicNumber:NameMatcher.kt:NameMatcher$16</ID>
+    <ID>MagicNumber:NameMatcher.kt:NameMatcher$3</ID>
+    <ID>MagicNumber:NameMatcher.kt:NameMatcher$8</ID>
+    <ID>MagicNumber:RateLimiter.kt:RateLimiter$1000</ID>
+    <ID>MagicNumber:RateLimiter.kt:RateLimiter$999</ID>
+    <ID>MagicNumber:SecurityConfig.kt:SecurityConfig$3600L</ID>
+    <ID>MagicNumber:UploadsMountCheck.kt:UploadsMount$4</ID>
+    <ID>MagicNumber:UploadsMountCheck.kt:UploadsMount$5</ID>
+    <ID>MagicNumber:V8__backfill_normalized_names.kt:V8__backfill_normalized_names$3</ID>
+    <ID>MaxLineLength:AuthService.kt:AuthService$securityEvents.emit("auth.register.success", userId = user.id, attrs = mapOf("inviteId" to inviteId?.toString()))</ID>
+    <ID>MaxLineLength:BarcodeService.kt:BarcodeService$"You've reached today's limit of $lookupsPerDay barcode lookups. Enter the details by hand, or try again tomorrow."</ID>
+    <ID>MaxLineLength:BarcodeService.kt:BarcodeService$this.providers.sortedBy { it.priority }.joinToString { "${it.source}(p=${it.priority},enabled=${it.isEnabled})" }</ID>
+    <ID>MaxLineLength:BottleImageService.kt:BottleImageService$"You've used your photo storage (${maxImageBytes / 1_000_000} MB). Delete some photos to add more."</ID>
+    <ID>MaxLineLength:BottleImageService.kt:BottleImageService$ApiException(HttpStatus.INSUFFICIENT_STORAGE, "Insufficient Storage", "Storage is full right now. Please try again later.")</ID>
+    <ID>MaxLineLength:BottleImageService.kt:BottleImageService$throw ApiException(HttpStatus.CONTENT_TOO_LARGE, "Payload Too Large", "Photos must be under ${MAX_BYTES / 1024 / 1024} MB.")</ID>
+    <ID>MaxLineLength:BottleImageService.kt:BottleImageService$throw RateLimitedException("You've uploaded a lot of photos in the last hour. Try again later.", budget.retryAfterSeconds)</ID>
+    <ID>MaxLineLength:BottleRepository.kt:BottleRepository$@Query("SELECT COALESCE(SUM(b.purchaseCost), 0) FROM Bottle b WHERE b.user.id = :userId AND b.purchaseCost IS NOT NULL")</ID>
+    <ID>MaxLineLength:BottleRepository.kt:BottleRepository$@Query("SELECT YEAR(b.purchaseDate), MONTH(b.purchaseDate), SUM(b.purchaseCost) FROM Bottle b WHERE b.user.id = :userId AND b.purchaseDate IS NOT NULL AND b.purchaseCost IS NOT NULL GROUP BY YEAR(b.purchaseDate), MONTH(b.purchaseDate) ORDER BY YEAR(b.purchaseDate), MONTH(b.purchaseDate)")</ID>
+    <ID>MaxLineLength:BottleRepository.kt:BottleRepository$@Query("SELECT b FROM Bottle b JOIN FETCH b.product p JOIN FETCH p.brand WHERE b.user.id = :userId AND b.rating IS NOT NULL ORDER BY b.rating DESC, b.updatedAt DESC")</ID>
+    <ID>MaxLineLength:BottleRepository.kt:BottleRepository$@Query("SELECT b FROM Bottle b JOIN FETCH b.product p JOIN FETCH p.brand WHERE b.user.id = :userId ORDER BY b.purchaseDate DESC NULLS LAST, b.createdAt DESC")</ID>
+    <ID>MaxLineLength:BottleRepository.kt:BottleRepository$@Query("SELECT p.type, COUNT(b) FROM Bottle b JOIN b.product p WHERE b.user.id = :userId GROUP BY p.type ORDER BY COUNT(b) DESC")</ID>
+    <ID>MaxLineLength:BottleService.kt:BottleService$throw ApiException(HttpStatus.valueOf(422), "Quota Exceeded", "You've reached the limit of $maxBottlesPerUser bottles.")</ID>
+    <ID>MaxLineLength:BottleService.kt:BottleService$val</ID>
+    <ID>MaxLineLength:BottleVaultCli.kt:err.println("Start the API from this same image first (it migrates), or use the image that matches the database.")</ID>
+    <ID>MaxLineLength:BottleVaultCli.kt:val invalid = generateSequence&lt;Throwable&gt;(e) { it.cause }.filterIsInstance&lt;FlywayValidateException&gt;().firstOrNull()</ID>
+    <ID>MaxLineLength:CatalogBudgets.kt:CatalogBudgets$charge(CREATES, userId, createsPerDay, DAY, "You've added a lot of new catalog entries today. Try again tomorrow.")</ID>
+    <ID>MaxLineLength:CatalogImportCommand.kt:CatalogImportCommand$out.println("Failed, the transaction was rolled back and nothing was imported: ${e.javaClass.simpleName}: ${e.message}")</ID>
+    <ID>MaxLineLength:CatalogImporter.kt:CatalogImporter$)</ID>
+    <ID>MaxLineLength:CatalogImporter.kt:CatalogImporter$*</ID>
+    <ID>MaxLineLength:CatalogImporter.kt:CatalogImporter$val</ID>
+    <ID>MaxLineLength:ImageProcessor.kt:ImageProcessor$"That photo is too large (${w}x$h). Photos up to ${pixelCap / 1_000_000} megapixels are supported."</ID>
+    <ID>MaxLineLength:ImageProcessor.kt:ImageProcessor$private fun isJpeg</ID>
+    <ID>MaxLineLength:ImageProcessor.kt:ImageProcessor$throw ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", "Only JPEG, PNG and WebP photos are supported.")</ID>
+    <ID>MaxLineLength:ImageProcessor.kt:ImageProcessor$val out = BufferedImage(if (swap) src.height else src.width, if (swap) src.width else src.height, BufferedImage.TYPE_INT_RGB)</ID>
+    <ID>MaxLineLength:ImageProcessor.kt:ImageProcessor$val unreadable = ApiException(HttpStatus.valueOf(422), "Unprocessable Entity", "We couldn't read that photo. Try a JPEG, PNG or WebP.")</ID>
+    <ID>MaxLineLength:ImportReport.kt:ImportReport$details += "collision: $where \"${shorten(what)}\" has the key of line $firstLine \"${shorten(firstWhat)}\" ($key)"</ID>
+    <ID>MaxLineLength:IpAddresses.kt:IpAddresses$IPV4.matches(s) -&gt; s.split('.').all { part -&gt; part.toInt() &lt;= 255 &amp;&amp; (part == "0" || !part.startsWith("0")) }</ID>
+    <ID>MaxLineLength:LegacyImageReprocessor.kt:LegacyImageReprocessor$.</ID>
+    <ID>MaxLineLength:LegacyImageReprocessor.kt:LegacyImageReprocessor$if (!Files.readAttributes(original, BasicFileAttributes::class.java).isRegularFile) return Outcome.FILE_MISSING</ID>
+    <ID>MaxLineLength:LoginThrottle.kt:LoginThrottle$throw RateLimitedException("Too many failed sign-in attempts for this account. Try again later.", decision.retryAfterSeconds)</ID>
+    <ID>MaxLineLength:ProductController.kt:ProductController$fun</ID>
+    <ID>MaxLineLength:ProductRepository.kt:ProductRepository$@Query("SELECT p FROM Product p JOIN FETCH p.brand b WHERE p.id = :id AND p.ownerScope IN :scopes AND b.ownerScope IN :scopes")</ID>
+    <ID>MaxLineLength:ProductRepositoryCustom.kt:ProductRepositoryCustom$fun</ID>
+    <ID>MaxLineLength:ProductRepositoryImpl.kt:ProductRepositoryImpl$override</ID>
+    <ID>MaxLineLength:ProductService.kt:ProductService$private</ID>
+    <ID>MaxLineLength:ProductService.kt:ProductService$return</ID>
+    <ID>MaxLineLength:RateLimitFilter.kt:RateLimitFilter$if</ID>
+    <ID>MaxLineLength:RateLimitFilter.kt:RateLimitFilter$override</ID>
+    <ID>MaxLineLength:RateLimitFilter.kt:RateLimitFilter$response.writer.write("""{"status":429,"error":"Too Many Requests","message":"Too many attempts. Try again later."}""")</ID>
+    <ID>MaxLineLength:RateLimitFilter.kt:RateLimitFilter$var decision = rateLimiter.tryAcquire("auth:$bucket", client.rateLimitKey, maxAttempts, Duration.ofSeconds(windowSeconds))</ID>
+    <ID>MaxLineLength:TurnstileVerifier.kt:TurnstileVerifier$@Value("\${app.turnstile.verify-url:https://challenges.cloudflare.com/turnstile/v0/siteverify}") private val verifyUrl: String</ID>
+    <ID>MaxLineLength:TurnstileVerifier.kt:TurnstileVerifier$securityEvents.emit("auth.$action.failure", attrs = mapOf("reason" to "turnstile", "detail" to detail), clientIp = client)</ID>
+    <ID>NoNameShadowing:BarcodeService.kt:BarcodeService${ Hit(BarcodeLookupResponse(found = true, source = "local", product = ProductResponse.from(it))) }</ID>
+    <ID>NoNameShadowing:LegacyImageReprocessor.kt:LegacyImageReprocessor${ it.imageBytes == null }</ID>
+    <ID>NoNameShadowing:ProductService.kt:ProductService${ if (it.id != current?.id) throw ResourceAlreadyExistsException(barcodeTaken(barcode)) }</ID>
+    <ID>ReturnCount:BarcodeLookupProvider.kt:BarcodeLookupProvider$override fun lookup: ExternalProductData?</ID>
+    <ID>ReturnCount:BarcodeProvider.kt:AbvParser$fun parseNumeric: Double?</ID>
+    <ID>ReturnCount:BarcodeService.kt:BarcodeService$fun lookupBarcode: BarcodeLookupResponse</ID>
+    <ID>ReturnCount:BottleVaultCli.kt:fun runCli: Int</ID>
+    <ID>ReturnCount:BrandService.kt:BrandService$fun suggestBrands: List&lt;BrandResponse&gt;</ID>
+    <ID>ReturnCount:CatalogImportCommand.kt:CatalogImportCommand$override fun run: Int</ID>
+    <ID>ReturnCount:Cidr.kt:Cidr$fun contains: Boolean</ID>
+    <ID>ReturnCount:InviteService.kt:InviteService$@Transactional(propagation = Propagation.MANDATORY) fun consume: UUID?</ID>
+    <ID>ReturnCount:IpAddresses.kt:IpAddresses$fun parse: InetAddress?</ID>
+    <ID>ReturnCount:LegacyImageReprocessor.kt:LegacyImageReprocessor$private fun reprocess: Outcome</ID>
+    <ID>ReturnCount:NameMatcher.kt:NameMatcher$fun distance: Int</ID>
+    <ID>ReturnCount:OpenFoodFactsProvider.kt:OpenFoodFactsProvider$override fun lookup: ExternalProductData?</ID>
+    <ID>ReturnCount:ProductService.kt:ProductService$fun suggestProducts: List&lt;ProductResponse&gt;</ID>
+    <ID>ReturnCount:RefreshTokenService.kt:RefreshTokenService$@Transactional fun consume: UUID?</ID>
+    <ID>ReturnCount:UpcItemDbProvider.kt:UpcItemDbProvider$override fun lookup: ExternalProductData?</ID>
+    <ID>ReturnCount:UploadsMountCheck.kt:UploadsMountCheck$@EventListener(ApplicationReadyEvent::class) fun warnIfNotPersistent</ID>
+    <ID>SpreadOperator:BottleVaultApplication.kt:(*args)</ID>
+    <ID>StringShouldBeRawString:BarcodeProvider.kt:AbvParser$"(?:abv|alc(?:\\.|ohol)?|alcohol\\s+by\\s+volume)[^\\d]{0,8}(\\d+(?:\\.\\d+)?)\\s*%"</ID>
+    <ID>StringShouldBeRawString:BarcodeProvider.kt:AbvParser$"(\\d+(?:\\.\\d+)?)\\s*%\\s*(?:abv|alc(?:\\.|ohol)?|vol\\.?)"</ID>
+    <ID>StringShouldBeRawString:BarcodeProvider.kt:AbvParser$"^\\s*(\\d+(?:\\.\\d+)?)\\s*$"</ID>
+    <ID>StringShouldBeRawString:ImportReport.kt:ImportReport$details += "collision: $where \"${shorten(what)}\" has the key of line $firstLine \"${shorten(firstWhat)}\" ($key)"</ID>
+    <ID>SwallowedException:BarcodeService.kt:BarcodeService$e: DataIntegrityViolationException</ID>
+    <ID>SwallowedException:BrandService.kt:BrandService$e: DataIntegrityViolationException</ID>
+    <ID>SwallowedException:JwtTokenProvider.kt:JwtTokenProvider$e: Exception</ID>
+    <ID>SwallowedException:LegacyImageReprocessor.kt:LegacyImageReprocessor$e: NoSuchFileException</ID>
+    <ID>SwallowedException:NormalizeNames.kt:e: CharacterCodingException</ID>
+    <ID>SwallowedException:ProductService.kt:ProductService$e: DataIntegrityViolationException</ID>
+    <ID>SwallowedException:SeedTsv.kt:SeedTsv$e: CharacterCodingException</ID>
+    <ID>SwallowedException:SeedTsv.kt:SeedTsv$e: java.io.IOException</ID>
+    <ID>SwallowedException:TurnstileVerifier.kt:TurnstileVerifier$e: RestClientException</ID>
+    <ID>ThrowsCount:AuthService.kt:AuthService$@Transactional fun login: AuthResponse</ID>
+    <ID>ThrowsCount:AuthService.kt:AuthService$@Transactional fun refresh: AuthResponse</ID>
+    <ID>ThrowsCount:AuthService.kt:AuthService$@Transactional fun register: AuthResponse</ID>
+    <ID>ThrowsCount:BottleImageService.kt:BottleImageService$fun getImage: ImageDownload</ID>
+    <ID>ThrowsCount:BottleImageService.kt:BottleImageService$fun uploadImage: BottleResponse</ID>
+    <ID>ThrowsCount:ImageProcessor.kt:ImageProcessor$private fun decodeBounded: BufferedImage</ID>
+    <ID>ThrowsCount:SeedTsv.kt:SeedTsv$fun read: List&lt;SeedRow&gt;</ID>
+    <ID>TooGenericExceptionCaught:BottleImageService.kt:BottleImageService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:BottleVaultCli.kt:e: Exception</ID>
+    <ID>TooGenericExceptionCaught:CatalogImportCommand.kt:CatalogImportCommand$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:JwtTokenProvider.kt:JwtTokenProvider$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LegacyImageReprocessor.kt:LegacyImageReprocessor$e: Exception</ID>
+    <ID>TooManyFunctions:BottleRepository.kt:BottleRepository : JpaRepository</ID>
+    <ID>UnnecessaryNotNullOperator:BarcodeService.kt:BarcodeService$readOnly.execute { // Mapped inside the transaction: Product.brand is lazy. localProduct(barcode, userId)?.let { Hit(BarcodeLookupResponse(found = true, source = "local", product = ProductResponse.from(it))) } ?: Miss(missRepository.findById(barcode).orElse(null)?.lastAttemptAt) }!!</ID>
+    <ID>UnnecessaryNotNullOperator:BottleImageService.kt:BottleImageService$transactions.execute { // Re-read: the bottle may have been deleted while the photo was processed. val bottle = bottleRepository.findByIdAndUserId(bottleId, userId) ?: throw ResourceNotFoundException("Bottle not found") // Checked here, against the row being replaced, so a new photo for // the same bottle does not count twice. Not atomic with another // bottle's concurrent upload; that overshoot is bounded (two photos // in flight, ~600 KB each) and the ZFS quota is the hard backstop. val usedByOthers = bottleRepository.sumImageBytesByUserId(userId) - (bottle.imageBytes ?: 0) if (usedByOthers + processed.jpeg.size &gt; maxImageBytes) { securityEvents.emit("quota.exceeded", userId = userId, attrs = mapOf("kind" to "image_storage")) throw ApiException( HttpStatus.valueOf(422), "Quota Exceeded", "You've used your photo storage (${maxImageBytes / 1_000_000} MB). Delete some photos to add more.", ) } replaced = bottle.imagePath bottle.imagePath = relative bottle.imageBytes = processed.jpeg.size.toLong() bottle.updatedAt = Instant.now() BottleResponse.from(bottleRepository.save(bottle)) }!!</ID>
+    <ID>UnnecessaryNotNullOperator:BrandService.kt:BrandService$tx.execute { BrandResponse.from(brandRepository.saveAndFlush(brand)) }!!</ID>
+    <ID>UnnecessaryNotNullOperator:ProductService.kt:ProductService$tx.execute { val product = Product( brand = brandService.findVisible(brandId, viewer), displayName = NameNormalizer.displayName(request.name), normalizedName = normalized, type = request.type, subtype = request.subtype, size = request.size, abv = request.abv, isUserCreated = true, status = CatalogStatus.PENDING, ownerScope = viewer, createdBy = viewer, ) resolved(productRepository.saveAndFlush(product)) }!!</ID>
+    <ID>UnreachableCode:LegacyImageReprocessor.kt:LegacyImageReprocessor$transactions.execute { val bottle = bottles.findById(id).orElse(null) if (bottle == null || bottle.imagePath != expectedPath || bottle.imageBytes != null) { false } else { if (newPath != null) bottle.imagePath = newPath bottle.imageBytes = bytes bottles.save(bottle) true } } ?: false</ID>
+    <ID>UnsafeCallOnNullableType:AuthService.kt:AuthService$passwordEncoder.encode("timing-equalizer-not-a-password")!!</ID>
+    <ID>UnsafeCallOnNullableType:AuthService.kt:AuthService$passwordEncoder.encode(request.newPassword)!!</ID>
+    <ID>UnsafeCallOnNullableType:AuthService.kt:AuthService$passwordEncoder.encode(request.password)!!</ID>
+    <ID>UnsafeCallOnNullableType:AuthService.kt:AuthService$user.id!!</ID>
+    <ID>UnsafeCallOnNullableType:CatalogImporter.kt:CatalogImporter$type!!</ID>
+    <ID>UnsafeCallOnNullableType:ProductService.kt:ProductService$product.id!!</ID>
+    <ID>UnsafeCallOnNullableType:RefreshTokenService.kt:RefreshTokenService$stored.id!!</ID>
+    <ID>UnusedImport:BottleService.kt:import com.bottlevault.common.exception.AccessDeniedException</ID>
+    <ID>UnusedParameter:GlobalExceptionHandler.kt:GlobalExceptionHandler$ex: MaxUploadSizeExceededException</ID>
+    <ID>UseCheckOrError:RegistrationMode.kt:RegistrationMode.Companion$throw IllegalStateException("REGISTRATION_MODE must be open, invite or closed (got '$mode')")</ID>
+    <ID>UseRequire:AuthService.kt:AuthService$throw IllegalArgumentException("Current password is incorrect")</ID>
+    <ID>UseRequire:BottleImageService.kt:BottleImageService$throw IllegalArgumentException("File is empty")</ID>
+    <ID>UseRequire:BrandService.kt:BrandService$throw IllegalArgumentException("Brand name must contain at least one letter or number")</ID>
+    <ID>UseRequire:ProductService.kt:ProductService$throw IllegalArgumentException("Product name must contain at least one letter or number")</ID>
+    <ID>VarCouldBeVal:ProductRepositoryImpl.kt:ProductRepositoryImpl$@PersistenceContext private lateinit var entityManager: EntityManager</ID>
+    <ID>WildcardImport:AuthController.kt:import com.bottlevault.auth.dto.*</ID>
+    <ID>WildcardImport:AuthService.kt:import com.bottlevault.auth.dto.*</ID>
+    <ID>WildcardImport:BottleController.kt:import com.bottlevault.bottle.dto.*</ID>
+    <ID>WildcardImport:BottleService.kt:import com.bottlevault.bottle.dto.*</ID>
+    <ID>WildcardImport:StatisticsService.kt:import com.bottlevault.statistics.dto.*</ID>
+  </CurrentIssues>
+</SmellBaseline>

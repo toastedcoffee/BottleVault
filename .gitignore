@@ -9,6 +9,7 @@ backend/build/
 backend/.gradle/
 backend/out/
 backend/uploads-dev/
+backend/.kotlin/
 backend/local.properties
 
 # Frontend

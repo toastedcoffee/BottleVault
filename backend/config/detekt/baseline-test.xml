@@ -1,0 +1,187 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>AbstractClassCanBeInterface:AbstractPostgresIntegrationTest.kt:AbstractPostgresIntegrationTest$AbstractPostgresIntegrationTest</ID>
+    <ID>CyclomaticComplexMethod:ImageProcessorTest.kt:ImageProcessorTest$@Test fun `all eight EXIF orientations come back upright`</ID>
+    <ID>FunctionParameterNaming:CatalogBudgetIntegrationTest.kt:CatalogBudgetIntegrationTest$as_: String</ID>
+    <ID>FunctionParameterNaming:CatalogBudgetIntegrationTest.kt:CatalogBudgetIntegrationTest$as_: String = token</ID>
+    <ID>HasPlatformType:RateLimiterTest.kt:RateLimiterTest.MutableClock$override fun getZone</ID>
+    <ID>ImplicitDefaultLocale:CatalogListIntegrationTest.kt:CatalogListIntegrationTest$"%02d".format(i + 1)</ID>
+    <ID>ImplicitDefaultLocale:CatalogListIntegrationTest.kt:CatalogListIntegrationTest$"%02d".format(i)</ID>
+    <ID>ImplicitDefaultLocale:CatalogListIntegrationTest.kt:CatalogListIntegrationTest$"%02d".format(it)</ID>
+    <ID>LongParameterList:CrossUserAccessTest.kt:CrossUserAccessTest$private fun createBottle: String</ID>
+    <ID>MaxLineLength:BarcodeIntegrationTest.kt:BarcodeIntegrationTest$listOf("abc", "1234567", "123456789012345", "12345678%2F..", "1".repeat(60), "https:example.com", "0821840004 27")</ID>
+    <ID>MaxLineLength:BottleFilterIntegrationTest.kt:BottleFilterIntegrationTest$for</ID>
+    <ID>MaxLineLength:BottleFilterIntegrationTest.kt:BottleFilterIntegrationTest$val</ID>
+    <ID>MaxLineLength:BottleVaultIntegrationTest.kt:BottleVaultIntegrationTest$getResult.response.contentAsByteArray.let { it.size &gt; 2 &amp;&amp; it[0] == 0xFF.toByte() &amp;&amp; it[1] == 0xD8.toByte() }</ID>
+    <ID>MaxLineLength:BottleVaultIntegrationTest.kt:BottleVaultIntegrationTest$val</ID>
+    <ID>MaxLineLength:BrandSearchIntegrationTest.kt:BrandSearchIntegrationTest$val found = brandRepository.findByNormalizedNameAndOwnerScope(NameNormalizer.normalize("JAMESON"), CatalogScope.SHARED)</ID>
+    <ID>MaxLineLength:BrandSearchIntegrationTest.kt:BrandSearchIntegrationTest$val found = brandRepository.findByNormalizedNameAndOwnerScope(NameNormalizer.normalize("jack daniels"), CatalogScope.SHARED)</ID>
+    <ID>MaxLineLength:BrandSearchIntegrationTest.kt:BrandSearchIntegrationTest$val results = brandRepository.searchRanked(NameNormalizer.normalize("glen"), listOf(CatalogScope.SHARED), PageRequest.of(0, 20))</ID>
+    <ID>MaxLineLength:BrandSearchIntegrationTest.kt:BrandSearchIntegrationTest$val results = brandRepository.searchRanked(NameNormalizer.normalize("suntory"), listOf(CatalogScope.SHARED), PageRequest.of(0, 20))</ID>
+    <ID>MaxLineLength:CatalogAuthIntegrationTest.kt:CatalogAuthIntegrationTest$val brandSuggest = mockMvc.perform(get("/api/brands/suggest").param("name", "jamesen")).andReturn().response.status</ID>
+    <ID>MaxLineLength:CatalogAuthIntegrationTest.kt:CatalogAuthIntegrationTest$val productList = mockMvc.perform(get("/api/products").param("search", "black label")).andReturn().response.status</ID>
+    <ID>MaxLineLength:CatalogConflictIntegrationTest.kt:CatalogConflictIntegrationTest$Product(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, brand = brand, displayName = "Holder", normalizedName = "holder", barcode = barcode, type = AlcoholType.GIN)</ID>
+    <ID>MaxLineLength:CatalogConflictIntegrationTest.kt:CatalogConflictIntegrationTest$ProductCreateRequest(name = "Newcomer", brandId = brand.id.toString(), type = AlcoholType.GIN, barcode = barcode)</ID>
+    <ID>MaxLineLength:CatalogConflictIntegrationTest.kt:CatalogConflictIntegrationTest$brand = brandRepository.save(Brand(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, displayName = name, normalizedName = NameNormalizer.normalize(name)))</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$"INSERT INTO brands (id, display_name, normalized_name, $SHARED_COLUMNS) VALUES (?, 'Sample Creek Brewing', 'sample creek brewing', $SHARED_VALUES)"</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$"INSERT INTO brands (id, display_name, normalized_name, country, $SHARED_COLUMNS) VALUES (?, ?, ?, ?, $SHARED_VALUES)"</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$Files.writeString(dir.resolve("seed-products.tsv"), "brand_display_name\tproduct_display_name\ttype\n!!!\tPractice Porter\tBEER\n")</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$assertEquals(0, rows(db, "SELECT 1 FROM products WHERE normalized_name IN ('mock lager', 'imaginary stout', 'honey draft')").size)</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$assertEquals(1, rows(db, "SELECT 1 FROM products WHERE normalized_name = 'fictional pale ale' AND status = 'APPROVED' AND brand_id = '$sharedBrand'").size)</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$assertEquals(listOf&lt;Any?&gt;("PENDING", user), rows(db, "SELECT status, owner_scope FROM brands WHERE id = '$pendingBrand'").single())</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$assertEquals(listOf&lt;Any?&gt;("PENDING", user), rows(db, "SELECT status, owner_scope FROM products WHERE id = '$pendingProduct'").single())</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$assertLine(output, "brands: read 8, inserted 0, already present 4, same key as an earlier row 1, dropped 3 (country_too_long 1, name_empty 1, name_too_long 1)")</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$assertTrue(output.lines().any { it.startsWith("collision: seed-brands.tsv:5 ") &amp;&amp; it.contains("line 4") }, output)</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$assertTrue(output.lines().any { it.startsWith("collision: seed-products.tsv:4 ") &amp;&amp; it.contains("line 2") }, output)</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$c.prepareStatement("INSERT INTO brands (id, display_name, normalized_name, $SHARED_COLUMNS) VALUES (?, ?, ?, $SHARED_VALUES)")</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$fun count: Int</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$it.execute("ALTER TABLE products ADD CONSTRAINT test_refuse_one CHECK (normalized_name &lt;&gt; 'practice gin')")</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$val brand = rows(db, "SELECT id, display_name, country FROM brands WHERE normalized_name = 'example ridge cellars'").single()</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$val brands = rows(db, "SELECT display_name, normalized_name, country FROM brands WHERE normalized_name IN ($FIXTURE_BRAND_KEYS)")</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$val brands = rows(db, "SELECT status, owner_scope, created_by FROM brands WHERE normalized_name IN ($FIXTURE_BRAND_KEYS)")</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$val products = rows(db, "SELECT display_name FROM products WHERE brand_id = '${brand[0]}' ORDER BY display_name")</ID>
+    <ID>MaxLineLength:CatalogImportContract.kt:CatalogImportContract$val products = rows(db, "SELECT display_name, type, is_user_created, brand_id FROM products WHERE brand_id = '$brandId' ORDER BY display_name")</ID>
+    <ID>MaxLineLength:CatalogListIntegrationTest.kt:CatalogListIntegrationTest$Product(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, brand = brand, displayName = name, normalizedName = NameNormalizer.normalize(name), type = type)</ID>
+    <ID>MaxLineLength:CatalogListIntegrationTest.kt:CatalogListIntegrationTest$brandRepository.save(Brand(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, displayName = name, normalizedName = NameNormalizer.normalize(name)))</ID>
+    <ID>MaxLineLength:CatalogQueryCountIntegrationTest.kt:CatalogQueryCountIntegrationTest$Product(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, brand = b, displayName = name, normalizedName = NameNormalizer.normalize(name), type = AlcoholType.RUM)</ID>
+    <ID>MaxLineLength:CatalogQueryCountIntegrationTest.kt:CatalogQueryCountIntegrationTest$brandRepository.save(Brand(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, displayName = name, normalizedName = NameNormalizer.normalize(name)))</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$.</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$Brand(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, displayName = name, normalizedName = NameNormalizer.normalize(name))</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$assertTrue(ids(json(get("/api/products/suggest").param("brandId", sharedBrandId).param("name", "${productName}x"), alice)).none { it in bobs })</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$assertTrue(listed.containsAll(listOf(sharedProduct, alicesProduct)) &amp;&amp; listed.none { it in bobs }, "list: $listed")</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$displayName = productName</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$for</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$objectMapper.writeValueAsString(RegisterRequest("$label-${UUID.randomUUID()}@example.com", "password123", label))</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$private</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$val holder = productRepository.findAll().first { it.barcode != null &amp;&amp; it.ownerScope == com.bottlevault.catalog.CatalogScope.SHARED }</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$val response = mockMvc.perform(productRequest(alice, sharedBrandId, "Ember Cask ${nonce()}", barcode)).andReturn().response</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$val response = mockMvc.perform(productRequest(alice, sharedBrandId, "Ember Cask ${nonce()}", holder.barcode)).andReturn().response</ID>
+    <ID>MaxLineLength:CatalogVisibilityIntegrationTest.kt:CatalogVisibilityIntegrationTest$val results = concurrently(8) { mockMvc.perform(productRequest(alice, sharedBrandId, name, barcode)).andReturn().response }</ID>
+    <ID>MaxLineLength:CatalogVisibilityMigrationContract.kt:CatalogVisibilityMigrationContract$"INSERT INTO barcode_claims (id, barcode, product_id, user_id, status) VALUES (?, '5000000000002', ?, ?, 'APPROVED')"</ID>
+    <ID>MaxLineLength:CatalogVisibilityMigrationContract.kt:CatalogVisibilityMigrationContract$"INSERT INTO brands (id, display_name, normalized_name, status, owner_scope) VALUES (?, 'Bad', 'bad', ?, ?)"</ID>
+    <ID>MaxLineLength:CatalogVisibilityMigrationContract.kt:CatalogVisibilityMigrationContract$"INSERT INTO brands (id, display_name, normalized_name, status, owner_scope) VALUES (?, NULL, 'x', 'APPROVED', ?)"</ID>
+    <ID>MaxLineLength:CatalogVisibilityMigrationContract.kt:CatalogVisibilityMigrationContract$"INSERT INTO products (id, brand_id, display_name, normalized_name, type) VALUES (?, ?, 'No Scope', 'no scope', 'GIN')"</ID>
+    <ID>MaxLineLength:CatalogVisibilityMigrationContract.kt:CatalogVisibilityMigrationContract$assertThrows&lt;SQLException&gt; { insertPendingProduct(c, before.brandId, "fixture reserve", before.userA, null) }</ID>
+    <ID>MaxLineLength:CatalogVisibilityMigrationContract.kt:CatalogVisibilityMigrationContract$exec(c, "INSERT INTO brands (id, display_name, normalized_name) VALUES (?, 'No Scope', 'no scope')", UUID.randomUUID())</ID>
+    <ID>MaxLineLength:CatalogVisibilityMigrationH2Test.kt:CatalogVisibilityMigrationH2Test$url = "jdbc:h2:mem:visibility_${UUID.randomUUID().toString().replace("-", "")};MODE=PostgreSQL;DB_CLOSE_DELAY=-1"</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$RequestBuilder { context -&gt; builder.buildRequest(context).apply { addHeader("Authorization", "Bearer $token") } }</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$assertCatalogIdLooksMissing(c, "product list of the owner's brand", c.brandId) { get("/api/products").param("brandId", it) }</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$assertEquals(0, objectMapper.readTree(body).size(), "brand search '$term' should find nothing for the intruder: $body")</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$assertEquals(againstMissing, againstOwners, "answer for the owner's bottle differs from the answer for a missing one")</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$assertRejectedWithoutValidToken { get("/api/bottles").param("status", "OPENED").param("type", "WHISKEY").param("search", "Old") }</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$assertTrue(readOk(get("/api/brands/suggest").param("name", "Quillfeather Holow ${c.nonce}"), owner.token).contains(c.brandId))</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$assertTrue(readOk(get("/api/products/suggest").param("brandId", c.sharedBrandId).param("name", "Secretwood Caskk ${c.nonce}"), owner.token).contains(c.caskId))</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$assertTrue(response.status in 400..499, "$who GET $probe should be a client error, was ${response.status}")</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$c.assertNoLeak(readOk(get("/api/brands/suggest").param("name", "Quillfeather Holow ${c.nonce}"), intruder.token), "brand suggest")</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$for</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$fun list</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$patch("/api/bottles/$ownerBottleId/status").contentType(MediaType.APPLICATION_JSON).content("""{"status": "EMPTY"}""")</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$private</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$readOk(get("/api/products/suggest").param("brandId", c.sharedBrandId).param("name", "Secretwood Caskk ${c.nonce}"), intruder.token)</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest$val</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest.PrivateCatalog$fingerprints.forEach { (label, needle) -&gt; assertFalse(body.contains(needle), "$context leaked the owner's $label") }</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest.PrivateCatalog$post(path).bearer(owner.token).contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body))</ID>
+    <ID>MaxLineLength:CrossUserAccessTest.kt:CrossUserAccessTest.PrivateCatalog$private fun barcode</ID>
+    <ID>MaxLineLength:EmailNormalizationIntegrationTest.kt:EmailNormalizationIntegrationTest$Callable { post("/api/auth/register", """{"email":"$email","password":"password123","displayName":"R$i"}""").andReturn().response.status }</ID>
+    <ID>MaxLineLength:ErrorDispatchIntegrationTest.kt:ErrorDispatchIntegrationTest$.</ID>
+    <ID>MaxLineLength:ExifFixture.kt:ExifFixture$writeShort(0x0001)</ID>
+    <ID>MaxLineLength:ImageProcessorTest.kt:ImageProcessorTest$assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, assertThrows(ApiException::class.java) { processor.process(html) }.status)</ID>
+    <ID>MaxLineLength:InviteCodesTest.kt:InviteCodesTest$assertEquals(InviteCodes.hash("7K3M9Q2XH4TR8WPA"), InviteCodes.hash(InviteCodes.normalize("7k3m-9q2x-h4tr-8wpa")!!))</ID>
+    <ID>MaxLineLength:InviteRegistrationIntegrationTest.kt:InviteRegistrationIntegrationTest$register(uniqueEmail("expired"), invite(expiresAt = Instant.now().minusSeconds(60))).andExpect(status().isBadRequest)</ID>
+    <ID>MaxLineLength:LegacyImageReprocessorIntegrationTest.kt:LegacyImageReprocessorIntegrationTest$val bad = dir.resolve("broken.png").also { Files.write(it, byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3)) }</ID>
+    <ID>MaxLineLength:LegacyImageReprocessorIntegrationTest.kt:LegacyImageReprocessorIntegrationTest$val broken = Mockito.mock(BottleRepository::class.java) { _ -&gt; throw IllegalStateException("/data/secret-path") }</ID>
+    <ID>MaxLineLength:LegacyImageReprocessorIntegrationTest.kt:LegacyImageReprocessorIntegrationTest$val good = dir.resolve("old.png").also { ImageIO.write(BufferedImage(3000, 1000, BufferedImage.TYPE_INT_RGB), "png", it.toFile()) }</ID>
+    <ID>MaxLineLength:NameNormalizerTest.kt:NameNormalizerTest$// python -c "d=open('backend/src/test/kotlin/com/bottlevault/common/text/NameNormalizerTest.kt','rb').read(); print(d.count(bytes([194,160])), d.count(bytes([226,128,139])))"</ID>
+    <ID>MaxLineLength:OutboundHttpTest.kt:OutboundHttpTest$http.restClient().get().uri("http://127.0.0.1:${slow.address.port}/").retrieve().body(String::class.java)</ID>
+    <ID>MaxLineLength:OutboundHttpTest.kt:OutboundHttpTest$val http = OutboundHttp("http://127.0.0.1:${proxy.address.port}", Duration.ofSeconds(2), Duration.ofSeconds(2))</ID>
+    <ID>MaxLineLength:PhotoPrivacyIntegrationTest.kt:PhotoPrivacyIntegrationTest$mockMvc.perform(delete("/api/bottles/$id/image").header("Authorization", "Bearer $stranger")).andExpect(status().isNotFound)</ID>
+    <ID>MaxLineLength:PhotoPrivacyIntegrationTest.kt:PhotoPrivacyIntegrationTest$mockMvc.perform(get("/api/bottles/$id/image").header("Authorization", "Bearer $stranger")).andExpect(status().isNotFound)</ID>
+    <ID>MaxLineLength:PhotoPrivacyIntegrationTest.kt:PhotoPrivacyIntegrationTest$val</ID>
+    <ID>MaxLineLength:PngFixture.kt:PngFixture$DataOutputStream(b).apply { writeInt(width); writeInt(height); writeByte(8); writeByte(2); writeByte(0); writeByte(0); writeByte(0) }</ID>
+    <ID>MaxLineLength:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest$assertEquals("1111111111111", response.barcode, "the pre-existing barcode must win, not the newly submitted one")</ID>
+    <ID>MaxLineLength:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest$assertNull(claimRepository.findByBarcodeAndUserId("3333333333333", viewer), "no claim on a barcode held elsewhere")</ID>
+    <ID>MaxLineLength:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest$assertNull(productRepository.findById(existing.id!!).get().barcode, "products.barcode is written only by approval")</ID>
+    <ID>MaxLineLength:ProductSearchGuardIntegrationTest.kt:ProductSearchGuardIntegrationTest$productService.getProducts(brandId = null, type = null, search = "...", viewer = java.util.UUID.randomUUID())</ID>
+    <ID>MaxLineLength:ProductTypesIntegrationTest.kt:ProductTypesIntegrationTest$private</ID>
+    <ID>MaxLineLength:ProfileLimitsIntegrationTest.kt:ProfileLimitsIntegrationTest$profile("""{"displayName":" "}""").andExpect(status().isOk).andExpect(jsonPath("$.displayName").doesNotExist())</ID>
+    <ID>MaxLineLength:ProfileLimitsIntegrationTest.kt:ProfileLimitsIntegrationTest$put("/api/user/profile").header("Authorization", "Bearer $token").contentType(MediaType.APPLICATION_JSON).content(json)</ID>
+    <ID>MaxLineLength:ProviderCapIntegrationTest.kt:ProviderCapIntegrationTest$assertNull(missRepository.findById("10000002").orElse(null), "skipped lookups must be retried later, not cached as misses")</ID>
+    <ID>MaxLineLength:SecurityEventsTest.kt:SecurityEventsTest$.</ID>
+    <ID>MaxLineLength:SecurityEventsTest.kt:SecurityEventsTest$private val logger = (LoggerFactory.getLogger(SecurityEvents.LOGGER_NAME) as Logger).also { it.addAppender(captured) }</ID>
+    <ID>MaxLineLength:SuggestIntegrationTest.kt:SuggestIntegrationTest$Product(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, brand = brand, displayName = name, normalizedName = NameNormalizer.normalize(name), type = AlcoholType.BEER)</ID>
+    <ID>MaxLineLength:SuggestIntegrationTest.kt:SuggestIntegrationTest$assertEquals(404, call("/api/products/suggest", "brandId" to UUID.randomUUID().toString(), "name" to "anything").status)</ID>
+    <ID>MaxLineLength:SuggestIntegrationTest.kt:SuggestIntegrationTest$brandRepository.save(Brand(status = CatalogStatus.APPROVED, ownerScope = CatalogScope.SHARED, displayName = name, normalizedName = NameNormalizer.normalize(name)))</ID>
+    <ID>MaxLineLength:SuggestTimingIntegrationTest.kt:SuggestTimingIntegrationTest$"INSERT INTO brands (id, display_name, normalized_name, status, owner_scope, created_by) VALUES (?, ?, ?, 'PENDING', ?, ?)"</ID>
+    <ID>MaxLineLength:SuggestTimingIntegrationTest.kt:SuggestTimingIntegrationTest$"INSERT INTO products (id, brand_id, display_name, normalized_name, type, $SHARED) VALUES (?, ?, ?, ?, 'WHISKEY', $SHARED_VALUES)"</ID>
+    <ID>MaxLineLength:SuggestTimingIntegrationTest.kt:SuggestTimingIntegrationTest$jdbc.queryForObject("SELECT id FROM users WHERE email LIKE ? AND email NOT LIKE ?", UUID::class.java, "$prefix-%", "$prefix-other-%")!!</ID>
+    <ID>MaxLineLength:SuspensionIntegrationTest.kt:SuspensionIntegrationTest$mockMvc.perform(get("/api/bottles").header("Authorization", "Bearer ${auth.accessToken}")).andExpect(status().isOk)</ID>
+    <ID>MaxLineLength:SuspensionIntegrationTest.kt:SuspensionIntegrationTest$mockMvc.perform(get("/api/bottles").header("Authorization", "Bearer ${auth.accessToken}")).andExpect(status().isUnauthorized)</ID>
+    <ID>MaxLineLength:SuspensionIntegrationTest.kt:SuspensionIntegrationTest$post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("""{"email":"$email","password":"$password"}""")</ID>
+    <ID>MaxLineLength:SuspensionIntegrationTest.kt:SuspensionIntegrationTest$post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("""{"email":"$email","password":"wrong-password"}""")</ID>
+    <ID>MaxLineLength:SuspensionIntegrationTest.kt:SuspensionIntegrationTest$post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON).content("""{"refreshToken":"${auth.refreshToken}"}""")</ID>
+    <ID>MaxLineLength:TermsIntegrationTest.kt:TermsIntegrationTest$"SELECT count(*) FROM refresh_tokens t JOIN users u ON u.id = t.user_id WHERE u.email = ?"</ID>
+    <ID>MaxLineLength:TermsIntegrationTest.kt:TermsIntegrationTest$jdbc.update("UPDATE users SET terms_version = ?, terms_accepted_at = ? WHERE email = ?", version, acceptedAt, email)</ID>
+    <ID>MaxLineLength:TermsIntegrationTest.kt:TermsIntegrationTest$mockMvc.perform(get("/api/bottles").header("Authorization", "Bearer ${auth.accessToken}")).andExpect(status().isOk)</ID>
+    <ID>MaxLineLength:TermsMigrationContract.kt:TermsMigrationContract$st.executeQuery("SELECT email, password_hash, terms_version, terms_accepted_at FROM users ORDER BY email")</ID>
+    <ID>MaxLineLength:TermsOffIntegrationTest.kt:TermsOffIntegrationTest$"SELECT count(*) FROM users WHERE email = ? AND (terms_version IS NOT NULL OR terms_accepted_at IS NOT NULL)"</ID>
+    <ID>MaxLineLength:TermsOffIntegrationTest.kt:TermsOffIntegrationTest$postJson("/api/auth/login", """{"email":"$email","password":"password123","acceptedTermsVersion":"2027-01-15"}""")</ID>
+    <ID>MaxLineLength:TurnstileIntegrationTest.kt:TurnstileIntegrationTest$"""{"email":"nobody@example.com","password":"password123"${token?.let { ",\"turnstileToken\":\"$it\"" } ?: ""}}"""</ID>
+    <ID>MaxLineLength:TurnstileVerifierTest.kt:TurnstileVerifierTest$assertEquals(HttpStatus.SERVICE_UNAVAILABLE, statusOf { verifier(url = "http://127.0.0.1:1/siteverify").requireHuman("t", "login", client) })</ID>
+    <ID>MaxLineLength:TurnstileVerifierTest.kt:TurnstileVerifierTest$private</ID>
+    <ID>MaxLineLength:TurnstileVerifierTest.kt:TurnstileVerifierTest$private val events = SecurityEvents(ClientIpResolver(hasher, ""), hasher, Clock.systemUTC(), JsonMapper.builder().build(), "")</ID>
+    <ID>MaxLineLength:TurnstileVerifierTest.kt:TurnstileVerifierTest$private var reply: Pair&lt;Int, String&gt; = 200 to """{"success":true,"action":"login","hostname":"cellar.example.com"}"""</ID>
+    <ID>MaxLineLength:TurnstileVerifierTest.kt:TurnstileVerifierTest$reply = 200 to """{"success":false,"error-codes":["invalid-input-response"],"metadata":{"result_with_testing_key":true}}"""</ID>
+    <ID>MaxLineLength:TurnstileVerifierTest.kt:TurnstileVerifierTest$reply = 200 to """{"success":true,"error-codes":[],"hostname":"cellar.example.com","metadata":{"result_with_testing_key":false}}"""</ID>
+    <ID>MaxLineLength:TurnstileVerifierTest.kt:TurnstileVerifierTest$reply = 200 to """{"success":true,"error-codes":[],"hostname":"example.com","metadata":{"result_with_testing_key":true}}"""</ID>
+    <ID>MaxLineLength:WebpFixture.kt:WebpFixture$"/8AAFAgACAAIBEMRAE0RAFkRAEsRAP/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFB"</ID>
+    <ID>MaxLineLength:WebpFixture.kt:WebpFixture$"/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAWEBETFBUVFQwPFxgWFBgSFBUU"</ID>
+    <ID>MaxLineLength:WebpFixture.kt:WebpFixture$"BhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqS"</ID>
+    <ID>MaxLineLength:WebpFixture.kt:WebpFixture$"k5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/aAA4EQwBNAFkASwAAPwD9U6/Kqvyq"</ID>
+    <ID>NoNameShadowing:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest${ it.brand.displayName }</ID>
+    <ID>StringShouldBeRawString:CatalogImportContract.kt:CatalogImportContract$"brand_display_name\tproduct_display_name\ttype\n!!!\tPractice Porter\tBEER\n"</ID>
+    <ID>StringShouldBeRawString:CatalogImportContract.kt:CatalogImportContract$"expected the line\n $expected\nin\n$output"</ID>
+    <ID>StringShouldBeRawString:InviteRegistrationIntegrationTest.kt:InviteRegistrationIntegrationTest$",\"inviteCode\":\"$it\""</ID>
+    <ID>StringShouldBeRawString:NormalizeNamesTest.kt:NormalizeNamesTest$"Hibiki\n...\n\nSuntory\n"</ID>
+    <ID>StringShouldBeRawString:NormalizeNamesTest.kt:NormalizeNamesTest$"Hibiki\thibiki\nSuntory\tsuntory\n"</ID>
+    <ID>StringShouldBeRawString:NormalizeNamesTest.kt:NormalizeNamesTest$"Jack Daniel's\tjack daniels\nBenRiach\tbenriach\n"</ID>
+    <ID>StringShouldBeRawString:SecurityEventsTest.kt:SecurityEventsTest$"\"type\":\"auth.register.success\""</ID>
+    <ID>StringShouldBeRawString:SeedTsvTest.kt:SeedTsvTest$"a\tb\tc\n1\t2\t3\n1\t2\n"</ID>
+    <ID>StringShouldBeRawString:SeedTsvTest.kt:SeedTsvTest$"brand_display_name\ttype\nA\tBEER\n"</ID>
+    <ID>StringShouldBeRawString:SeedTsvTest.kt:SeedTsvTest$"display_name\tcountry\nA\tB\nC\tD\n"</ID>
+    <ID>StringShouldBeRawString:SeedTsvTest.kt:SeedTsvTest$"display_name\tcountry\r\nA\tB\r\nC\tD"</ID>
+    <ID>StringShouldBeRawString:SeedTsvTest.kt:SeedTsvTest$"display_name\tcountry\tnotes\nExample Ridge Cellars\tUnited States\tx\nSample Creek Brewing\t\ty\n"</ID>
+    <ID>StringShouldBeRawString:SeedTsvTest.kt:SeedTsvTest$"display_name\tdisplay_name\nA\tB\n"</ID>
+    <ID>StringShouldBeRawString:TermsIntegrationTest.kt:TermsIntegrationTest$"\"reason\":\"terms_required\"" in it</ID>
+    <ID>StringShouldBeRawString:TermsIntegrationTest.kt:TermsIntegrationTest$"\"timestamp\":\"[^\"]*\""</ID>
+    <ID>StringShouldBeRawString:TermsIntegrationTest.kt:TermsIntegrationTest$"\"type\":\"$type\"" in it</ID>
+    <ID>StringShouldBeRawString:TurnstileIntegrationTest.kt:TurnstileIntegrationTest$",\"turnstileToken\":\"$it\""</ID>
+    <ID>UnnecessaryNotNullOperator:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest$TransactionTemplate(transactionManager).execute { productRepository.findByBrandIdAndNormalizedNameAndOwnerScope(brandId, normalized, viewer)!! .also { it.brand.displayName } }!!</ID>
+    <ID>UnnecessaryNotNullOperator:RegistrationH2SqlTest.kt:RegistrationH2SqlTest$tx.execute { users.insertIfEmailFree( id = UUID.randomUUID(), email = email, passwordHash = "unused", displayName = displayName, defaultCurrency = "USD", measurementUnit = "ml", createdAt = Instant.now(), updatedAt = Instant.now(), inviteCodeId = inviteCodeId, ) }!!</ID>
+    <ID>UnusedImport:CatalogConflictIntegrationTest.kt:import com.bottlevault.catalog.CatalogScope</ID>
+    <ID>UnusedImport:CatalogListIntegrationTest.kt:import com.bottlevault.catalog.CatalogScope</ID>
+    <ID>UnusedImport:CatalogQueryCountIntegrationTest.kt:import com.bottlevault.catalog.CatalogScope</ID>
+    <ID>UnusedImport:SuggestIntegrationTest.kt:import com.bottlevault.catalog.CatalogScope</ID>
+    <ID>UseCheckOrError:ErrorDispatchIntegrationTest.kt:ErrorDispatchIntegrationTest.FailingController$throw IllegalStateException(INTERNAL_DETAIL)</ID>
+    <ID>UseOrEmpty:InviteRegistrationIntegrationTest.kt:InviteRegistrationIntegrationTest$code?.let { ",\"inviteCode\":\"$it\"" } ?: ""</ID>
+    <ID>UseOrEmpty:TurnstileIntegrationTest.kt:TurnstileIntegrationTest$token?.let { ",\"turnstileToken\":\"$it\"" } ?: ""</ID>
+    <ID>UtilityClassWithPublicConstructor:AbstractPostgresIntegrationTest.kt:AbstractPostgresIntegrationTest</ID>
+    <ID>VarCouldBeVal:BrandCreationIntegrationTest.kt:BrandCreationIntegrationTest$@Autowired private lateinit var brandRepository: BrandRepository</ID>
+    <ID>VarCouldBeVal:BrandCreationIntegrationTest.kt:BrandCreationIntegrationTest$@Autowired private lateinit var brandService: BrandService</ID>
+    <ID>VarCouldBeVal:BrandCreationIntegrationTest.kt:BrandCreationIntegrationTest$@Autowired private lateinit var userRepository: UserRepository</ID>
+    <ID>VarCouldBeVal:BrandSearchIntegrationTest.kt:BrandSearchIntegrationTest$@Autowired private lateinit var brandRepository: BrandRepository</ID>
+    <ID>VarCouldBeVal:ErrorDispatchIntegrationTest.kt:ErrorDispatchIntegrationTest$@Value("\${local.server.port}") private var port: Int = 0</ID>
+    <ID>VarCouldBeVal:NameNormalizationIntegrationTest.kt:NameNormalizationIntegrationTest$@Autowired private lateinit var jdbcTemplate: JdbcTemplate</ID>
+    <ID>VarCouldBeVal:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest$@Autowired private lateinit var brandRepository: BrandRepository</ID>
+    <ID>VarCouldBeVal:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest$@Autowired private lateinit var productService: ProductService</ID>
+    <ID>VarCouldBeVal:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest$@Autowired private lateinit var transactionManager: PlatformTransactionManager</ID>
+    <ID>VarCouldBeVal:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest$@Autowired private lateinit var userRepository: UserRepository</ID>
+    <ID>VarCouldBeVal:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest$@MockitoSpyBean private lateinit var claimRepository: BarcodeClaimRepository</ID>
+    <ID>VarCouldBeVal:ProductCreationGuardIntegrationTest.kt:ProductCreationGuardIntegrationTest$@MockitoSpyBean private lateinit var productRepository: ProductRepository</ID>
+    <ID>VarCouldBeVal:ProductSearchGuardIntegrationTest.kt:ProductSearchGuardIntegrationTest$@Autowired private lateinit var productService: ProductService</ID>
+    <ID>VarCouldBeVal:RateLimitPathIntegrationTest.kt:RateLimitPathIntegrationTest$@Value("\${local.server.port}") private var port: Int = 0</ID>
+    <ID>WildcardImport:BottleVaultIntegrationTest.kt:import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*</ID>
+    <ID>WildcardImport:BottleVaultIntegrationTest.kt:import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*</ID>
+  </CurrentIssues>
+</SmellBaseline>
