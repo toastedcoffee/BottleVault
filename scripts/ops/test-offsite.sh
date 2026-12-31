@@ -83,7 +83,7 @@ s3() {
     -X "$method" "$@" "http://$(docker port "$P-s3" 7070/tcp | head -n 1)$path"
 }
 wait_for 30 s3 test-root GET / || { docker logs "$P-s3"; exit 1; }
-for user in adder reader strong; do
+for user in adder reader strong peeker; do
   docker exec "$P-s3" versitygw admin --access test-root --secret test-root-secret --endpoint-url http://127.0.0.1:7070 \
     create-user --access "test-$user" --secret "test-$user-secret" --role user >/dev/null || exit 1
 done
@@ -153,6 +153,7 @@ prepare() {
   rights+=",$(allow test-reader '"s3:GetObject","s3:GetObjectVersion"' '/*')"
   rights+=",$(allow test-reader '"s3:ListBucket","s3:ListBucketVersions"' '')"
   rights+=",$(allow test-strong '"s3:PutObject","s3:DeleteObject"' '/*')"
+  rights+=",$(allow test-peeker '"s3:PutObject","s3:GetObject"' '/*')"
   same "each key gets its own rights" 204 "$(s3 test-root PUT "/$BUCKET?policy" -d "{\"Version\":\"2012-10-17\",\"Statement\":[$rights]}")"
   cat > "$WORK/backup.conf" <<E1
 # comments and empty lines are fine
@@ -204,13 +205,22 @@ part_restore() {
   echo "== the check before the first night"
   backup "$WORK/backup.conf" --check
   same "--check passes with an add-only key" 0 "$STATUS"
-  says "it says what was refused" "listing and deleting were refused"
+  says "it says what was refused" "listing, reading and deleting were refused"
   backup "$(with "$WORK/backup.conf" S3_ACCESS_KEY_ID=test-strong S3_SECRET_ACCESS_KEY=test-strong-secret)" --check
   same "--check fails with a key that can delete" 1 "$STATUS"
   says "it says it can delete" "can also delete"
   backup "$(with "$WORK/backup.conf" S3_ACCESS_KEY_ID=test-root S3_SECRET_ACCESS_KEY=test-root-secret)" --check
   same "--check fails with a key that can list" 1 "$STATUS"
   says "it says it can list" "can also list"
+  backup "$(with "$WORK/backup.conf" S3_ACCESS_KEY_ID=test-peeker S3_SECRET_ACCESS_KEY=test-peeker-secret)" --check
+  same "--check fails with a key that can read" 1 "$STATUS"
+  says "it says it can read" "can also read"
+  # The network goes away right after the upload.
+  echo 'case "$*" in *" lsf "*) echo "dial tcp: i/o timeout" >&2; exit 1 ;; esac' > "$SHIM/hook"
+  PATH="$SHIM:$PATH" backup "$WORK/backup.conf" --check
+  same "--check fails when it cannot tell" 1 "$STATUS"
+  says "it says it cannot tell" "could not tell whether this key can list"
+  no_hook
   restore "$WORK/restore.conf" check --key "$TOP/key"
   same "a check alone is not a copy" 1 "$STATUS"
   says "the restore side says there is none" "no complete set"
@@ -371,14 +381,12 @@ part_storage() {
   says "the storage dies during an upload: it says so" "cannot be reached"
   same "nothing is left in the spool folder" "" "$(spooled)"
   restore "$WORK/restore.conf" list
-  says "the near_end set is listed as incomplete" "INCOMPLETE"
+  says "the unfinished set is listed as incomplete" "INCOMPLETE"
 }
 
 part_killed() {
   echo "== a run that is still going, and one that is killed"
   slow_storage
-  
-  
   bash "$OPS/offsite-backup.sh" "$SLOW" > "$WORK/killed.out" 2>&1 &
   run=$!
   wait_for 60 test -s "$SPOOL/photos.age"; sleep 2
@@ -490,6 +498,15 @@ part_key() {
   PATH="$WORK/later:$PATH" restore "$WORK/restore.conf" check --no-key --max-age 48
   same "unless 48 hours are allowed" 0 "$STATUS"
 
+  echo "== a set from the future"
+  docker exec "$P-s3" sh -c "cd /data/objects/$BUCKET && cp -a $FIRST 20990101T000000Z-00000000"
+  restore "$WORK/restore.conf" check --no-key
+  same "it fails the check" 1 "$STATUS"
+  restore "$WORK/restore.conf" fetch latest "$WORK/future" --key "$TOP/key"
+  same "it is not taken for the latest" 1 "$STATUS"
+  says "it says why" "dated in the future"
+  restore "$WORK/restore.conf" fetch "$FIRST" "$WORK/named" --key "$TOP/key"
+  same "a set that is named can still be fetched" 0 "$STATUS"
 }
 
 part_settings() {

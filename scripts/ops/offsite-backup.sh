@@ -11,7 +11,7 @@
 # For a daily cron job, run as root. Prints nothing on success, so the cron email
 # only arrives when something is wrong. --verbose says what it does. --check
 # sends one tiny object instead of a backup, and proves that the storage key
-# cannot read or delete anything.
+# cannot list, read or delete it.
 #
 # Needs offsite-lib.sh and the age binary (AGE_BIN) beside it, and Docker.
 #
@@ -133,9 +133,18 @@ live_photos() {
 if [ "$MODE" = --check ]; then
   photos=$(live_photos) || fail "cannot read the database: $(explain "$ERRORS")"
   say "database: reachable, $(count "$photos") photos named"
-  if s3 -- lsf "r:$S3_BUCKET" >/dev/null 2>"$ERRORS"; then
-    fail "the storage works, but this key can also list or read. Use a key that can only add"
+  # Only a refusal counts. A timeout says nothing about the key's rights.
+  if s3 -- lsf --retries 1 "r:$S3_BUCKET" >/dev/null 2>"$ERRORS"; then
+    fail "the storage works, but this key can also list what is stored. Use a key that can only add"
   fi
+  grep -qE 'StatusCode: (401|403)|AccessDenied' "$ERRORS" \
+    || fail "could not tell whether this key can list: $(explain "$ERRORS")"
+  # Without --no-traverse, rclone would list the folder first, and be refused for that.
+  if s3 -- cat --no-traverse --retries 1 "r:$S3_BUCKET/$SET/start.age" >/dev/null 2>"$ERRORS"; then
+    fail "the storage works, but this key can also read what it stored. Use a key that can only add"
+  fi
+  grep -qE 'StatusCode: (401|403)|AccessDenied' "$ERRORS" \
+    || fail "could not tell whether this key can read: $(explain "$ERRORS")"
   # Deletes the object this run has just made, if the key allows it.
   s3 -i -- delete --files-from-raw - --no-traverse --s3-no-head-object --retries 1 --low-level-retries 1 \
     "r:$S3_BUCKET" <<<"$SET/start.age" >/dev/null 2>"$ERRORS"
@@ -144,7 +153,7 @@ if [ "$MODE" = --check ]; then
   fi
   grep -qE 'DeleteObject.*(StatusCode: (401|403)|AccessDenied)' "$ERRORS" \
     || fail "could not tell whether this key can delete: $(explain "$ERRORS")"
-  say "storage: an upload worked; listing and deleting were refused, as they should be"
+  say "storage: an upload worked; listing, reading and deleting were refused, as they should be"
   exit 0
 fi
 

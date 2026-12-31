@@ -124,15 +124,19 @@ if [ "$COMMAND" = list ]; then
   exit 0
 fi
 
-[ "${SET:-latest}" != latest ] || SET=$(lines "$COMPLETE" | tail -n 1)
+# made_at SET — the time in its name, in seconds.
+made_at() { date -u -d "${1:0:4}-${1:4:2}-${1:6:2} ${1:9:2}:${1:11:2}:${1:13:2}" +%s 2>/dev/null; }
+if [ "${SET:-latest}" = latest ]; then
+  SET=$(lines "$COMPLETE" | tail -n 1)
+  [ -z "$SET" ] || { made=$(made_at "$SET") && [ "$made" -le $(($(date +%s) + 3600)) ]; } \
+    || fail "the newest set, $SET, is dated in the future: a wrong clock, or somebody made it up. See 'list', and name the set to fetch"
+fi
 [ -n "$SET" ] || fail "there is no complete set in the storage"
 [[ "$SET" =~ $SET_RE ]] || refuse "'$SET' is not the name of a set; see 'list'"
 lines "$COMPLETE" | grep -cx -- "$SET" >/dev/null || fail "there is no complete set '$SET'; see 'list'"
 
 if [ "$COMMAND" = check ]; then
-  made=$(date -u -d "${SET:0:4}-${SET:4:2}-${SET:6:2} ${SET:9:2}:${SET:11:2}:${SET:13:2}" +%s) || fail "cannot read the time in the name '$SET'"
   hours=$((($(date +%s) - made) / 3600))
-  [ "$made" -le $(($(date +%s) + 3600)) ] || fail "the newest set, $SET, is dated in the future: a wrong clock, or somebody made it up"
   if [ "$hours" -ge "$MAX_AGE" ]; then
     fail "the newest complete set, $SET, is $hours hours old. No newer copy has arrived: look at the server's cron job"
   fi
