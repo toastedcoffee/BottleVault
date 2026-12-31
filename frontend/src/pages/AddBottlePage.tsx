@@ -322,8 +322,9 @@ export default function AddBottlePage() {
                 />
               ) : (
                 <div className="space-y-2">
-                  <label className="block text-sm font-medium text-text-mid">New Brand</label>
+                  <label htmlFor="new-brand-name" className="block text-sm font-medium text-text-mid">New Brand</label>
                   <input
+                    id="new-brand-name"
                     type="text"
                     value={newBrandName}
                     onChange={(e) => setNewBrandName(e.target.value)}
@@ -361,8 +362,9 @@ export default function AddBottlePage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-text-mid mb-1">Type</label>
+                  <label htmlFor="new-product-type" className="block text-sm font-medium text-text-mid mb-1">Type</label>
                   <select
+                    id="new-product-type"
                     value={newProductType}
                     onChange={(e) => setNewProductType(e.target.value as AlcoholType)}
                     className="w-full px-3 py-2 bg-surface border border-border rounded-md text-sm text-text-hi placeholder:text-text-low focus:outline-none focus:ring-2 focus:ring-primary-bright focus:border-primary-bright"
@@ -373,8 +375,9 @@ export default function AddBottlePage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-text-mid mb-1">Subtype</label>
+                  <label htmlFor="new-product-subtype" className="block text-sm font-medium text-text-mid mb-1">Subtype</label>
                   <input
+                    id="new-product-subtype"
                     type="text"
                     value={newProductSubtype}
                     onChange={(e) => setNewProductSubtype(e.target.value)}
@@ -383,8 +386,9 @@ export default function AddBottlePage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-text-mid mb-1">Size</label>
+                  <label htmlFor="new-product-size" className="block text-sm font-medium text-text-mid mb-1">Size</label>
                   <input
+                    id="new-product-size"
                     type="text"
                     value={newProductSize}
                     onChange={(e) => setNewProductSize(e.target.value)}
@@ -393,8 +397,9 @@ export default function AddBottlePage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-text-mid mb-1">ABV %</label>
+                  <label htmlFor="new-product-abv" className="block text-sm font-medium text-text-mid mb-1">ABV %</label>
                   <input
+                    id="new-product-abv"
                     type="number"
                     step="0.1"
                     value={newProductAbv}
@@ -433,8 +438,9 @@ export default function AddBottlePage() {
           <legend className="text-sm font-semibold text-text-hi px-2">Bottle Details</legend>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-text-mid mb-1">Status</label>
+              <label htmlFor="bottle-status" className="block text-sm font-medium text-text-mid mb-1">Status</label>
               <select
+                id="bottle-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as BottleStatus)}
                 className="w-full px-3 py-2 bg-surface border border-border rounded-md text-sm text-text-hi placeholder:text-text-low focus:outline-none focus:ring-2 focus:ring-primary-bright focus:border-primary-bright"
@@ -445,8 +451,9 @@ export default function AddBottlePage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-text-mid mb-1">Rating</label>
+              <label htmlFor="bottle-rating" className="block text-sm font-medium text-text-mid mb-1">Rating</label>
               <select
+                id="bottle-rating"
                 value={rating}
                 onChange={(e) => setRating(e.target.value)}
                 className="w-full px-3 py-2 bg-surface border border-border rounded-md text-sm text-text-hi placeholder:text-text-low focus:outline-none focus:ring-2 focus:ring-primary-bright focus:border-primary-bright"
@@ -458,8 +465,9 @@ export default function AddBottlePage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-text-mid mb-1">Purchase Date</label>
+              <label htmlFor="purchase-date" className="block text-sm font-medium text-text-mid mb-1">Purchase Date</label>
               <input
+                id="purchase-date"
                 type="date"
                 value={purchaseDate}
                 onChange={(e) => setPurchaseDate(e.target.value)}
@@ -467,8 +475,9 @@ export default function AddBottlePage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-text-mid mb-1">Purchase Cost</label>
+              <label htmlFor="purchase-cost" className="block text-sm font-medium text-text-mid mb-1">Purchase Cost</label>
               <input
+                id="purchase-cost"
                 type="number"
                 step="0.01"
                 value={purchaseCost}
@@ -478,8 +487,9 @@ export default function AddBottlePage() {
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-sm font-medium text-text-mid mb-1">Purchase Location</label>
+              <label htmlFor="purchase-location" className="block text-sm font-medium text-text-mid mb-1">Purchase Location</label>
               <input
+                id="purchase-location"
                 type="text"
                 value={purchaseLocation}
                 onChange={(e) => setPurchaseLocation(e.target.value)}
@@ -488,8 +498,9 @@ export default function AddBottlePage() {
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-sm font-medium text-text-mid mb-1">Storage Location</label>
+              <label htmlFor="storage-location" className="block text-sm font-medium text-text-mid mb-1">Storage Location</label>
               <input
+                id="storage-location"
                 type="text"
                 value={storageLocation}
                 onChange={(e) => setStorageLocation(e.target.value)}
@@ -498,8 +509,9 @@ export default function AddBottlePage() {
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-sm font-medium text-text-mid mb-1">Notes</label>
+              <label htmlFor="bottle-notes" className="block text-sm font-medium text-text-mid mb-1">Notes</label>
               <textarea
+                id="bottle-notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 rows={3}

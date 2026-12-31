@@ -168,8 +168,9 @@ export default function EditBottlePage() {
           <legend className="text-sm font-semibold text-text-hi px-2">Bottle Details</legend>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-text-mid mb-1">Status</label>
+              <label htmlFor="bottle-status" className="block text-sm font-medium text-text-mid mb-1">Status</label>
               <select
+                id="bottle-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as BottleStatus)}
                 className="w-full px-3 py-2 bg-surface border border-border rounded-md text-sm text-text-hi placeholder:text-text-low focus:outline-none focus:ring-2 focus:ring-primary-bright focus:border-primary-bright"
@@ -180,7 +181,7 @@ export default function EditBottlePage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-text-mid mb-1">
+              <label htmlFor="percentage-left" className="block text-sm font-medium text-text-mid mb-1">
                 Remaining ({percentageLeft}%)
               </label>
               {/*
@@ -191,6 +192,7 @@ export default function EditBottlePage() {
                 `step` attribute, which would force the thumb off the real value.
               */}
               <input
+                id="percentage-left"
                 type="range"
                 min="0"
                 max="100"
@@ -200,8 +202,9 @@ export default function EditBottlePage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-text-mid mb-1">Rating</label>
+              <label htmlFor="bottle-rating" className="block text-sm font-medium text-text-mid mb-1">Rating</label>
               <select
+                id="bottle-rating"
                 value={rating}
                 onChange={(e) => setRating(e.target.value)}
                 className="w-full px-3 py-2 bg-surface border border-border rounded-md text-sm text-text-hi placeholder:text-text-low focus:outline-none focus:ring-2 focus:ring-primary-bright focus:border-primary-bright"
@@ -213,8 +216,9 @@ export default function EditBottlePage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-text-mid mb-1">Purchase Date</label>
+              <label htmlFor="purchase-date" className="block text-sm font-medium text-text-mid mb-1">Purchase Date</label>
               <input
+                id="purchase-date"
                 type="date"
                 value={purchaseDate}
                 onChange={(e) => setPurchaseDate(e.target.value)}
@@ -222,8 +226,9 @@ export default function EditBottlePage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-text-mid mb-1">Purchase Cost</label>
+              <label htmlFor="purchase-cost" className="block text-sm font-medium text-text-mid mb-1">Purchase Cost</label>
               <input
+                id="purchase-cost"
                 type="number"
                 step="0.01"
                 value={purchaseCost}
@@ -233,8 +238,9 @@ export default function EditBottlePage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-text-mid mb-1">Purchase Location</label>
+              <label htmlFor="purchase-location" className="block text-sm font-medium text-text-mid mb-1">Purchase Location</label>
               <input
+                id="purchase-location"
                 type="text"
                 value={purchaseLocation}
                 onChange={(e) => setPurchaseLocation(e.target.value)}
@@ -242,8 +248,9 @@ export default function EditBottlePage() {
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-sm font-medium text-text-mid mb-1">Storage Location</label>
+              <label htmlFor="storage-location" className="block text-sm font-medium text-text-mid mb-1">Storage Location</label>
               <input
+                id="storage-location"
                 type="text"
                 value={storageLocation}
                 onChange={(e) => setStorageLocation(e.target.value)}
@@ -251,8 +258,9 @@ export default function EditBottlePage() {
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-sm font-medium text-text-mid mb-1">Notes</label>
+              <label htmlFor="bottle-notes" className="block text-sm font-medium text-text-mid mb-1">Notes</label>
               <textarea
+                id="bottle-notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 rows={3}

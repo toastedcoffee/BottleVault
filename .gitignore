@@ -21,6 +21,7 @@ backend/local.properties
 node_modules/
 frontend/dist/
 frontend/.cache/
+coverage/
 *.tsbuildinfo
 
 # Claude Code session files
