@@ -85,9 +85,24 @@ SELECT md5(COALESCE(string_agg(u::text || COALESCE((SELECT string_agg(t::text, '
 FROM users u WHERE email <> :'email';
 SQL
 }
+# In front of docker and the other programs the script could hand the password to:
+# each notes what it was started with, arguments and environment, in $SPY.
+mkdir "$WORK/bin"
+for name in docker env printf sed tr wc; do
+  cat > "$WORK/bin/$name" <<SH
+#!$BASH
+{ builtin printf '%s\n' "$name" "\$@"; "$(type -P env)"; } >> "\$SPY"
+exec "$(type -P "$name")" "\$@"
+SH
+done
+chmod 755 "$WORK/bin/"*
+
 # reset EMAIL PASSWORD [CONFIRMATION]
 reset() {
-  OUT=$(printf '%s\n' "$2" "${3:-$2}" | bash "$ROOT/scripts/reset-password.sh" "$1" 2>&1); STATUS=$?
+  : > "$WORK/$DB_NAME.spy"
+  # A UTF-8 locale, where a password has fewer characters than bytes if it has accents.
+  OUT=$(printf '%s\n' "$2" "${3:-$2}" |
+    SPY="$WORK/$DB_NAME.spy" PATH="$WORK/bin:$PATH" LC_ALL=C.UTF-8 bash "$ROOT/scripts/reset-password.sh" "$1" 2>&1); STATUS=$?
 }
 # changes DESCRIPTION STORED TYPED PASSWORD: it works, for that account and no other
 changes() {
@@ -97,6 +112,8 @@ changes() {
   same "$1: it succeeds" 0 "$STATUS"
   same "$1: the new password works and the sessions are gone" 'works 0' "$(state "$2" "$4")"
   same "$1: no other account changes" "$before" "$(others "$2")"
+  same "$1: the hashing program was watched" yes "$(grep -Fxq htpasswd "$WORK/$DB_NAME.spy" && echo yes)"
+  same "$1: the password is in no argument and no environment" 0 "$(grep -Fc -- "$4" "$WORK/$DB_NAME.spy")"
 }
 # refuses DESCRIPTION PATTERN TYPED PASSWORD [CONFIRMATION]: it says so and changes nothing
 refuses() {
@@ -123,6 +140,19 @@ part() {
   same "the hash looks like the app's own" t "$(sql -c "SELECT bool_and(password_hash LIKE '\$2a\$10\$%') FROM users WHERE LOWER(TRIM(email)) IN ('user1@example.com', 'user2@example.com')")"
   # shellcheck disable=SC2016  # a password with characters that shells and SQL care about
   changes "an address with a quote" "o'neil@example.com" "O'Neil@example.com" 'a'\''b"c$d\ e:f'
+
+  # As when the shell that starts the script already has variables of these names.
+  PASSWORD=left-over PASSWORD_CONFIRM=left-over changes "with PASSWORD already exported" "$2" user1@example.com 'new-password-exported'
+
+  # bcrypt reads 72 bytes and the app refuses more. An accented letter is two.
+  local long accented
+  long=$(printf 'a%.0s' {1..72})
+  accented=$(printf 'é%.0s' {1..36})
+  changes "72 bytes" "$2" user1@example.com "$long"
+  same "72 bytes: the last one counts" 'refused 0' "$(state "$2" "${long%?}")"
+  changes "72 bytes of accented letters" "$2" user1@example.com "$accented"
+  refuses "73 bytes" 'at most 72 bytes' bystander@example.com "${long}a"
+  refuses "73 bytes in 37 characters" 'at most 72 bytes' bystander@example.com "${accented}a"
 
   refuses "an address that nobody has" 'No user found' nobody@example.com 'new-password-4'
   refuses "SQL in the address" 'No user found' "x' OR '1'='1" 'new-password-4'

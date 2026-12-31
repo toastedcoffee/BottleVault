@@ -59,7 +59,11 @@ if [[ "$USER_ID" == *$'\n'* ]]; then
   exit 1
 fi
 
-# Prompt for the new password (silent)
+# Prompt for the new password (silent). It never leaves this shell except on
+# standard input: a variable of the same name that was already exported would
+# otherwise put it in the environment of every program started below.
+set +a
+unset PASSWORD PASSWORD_CONFIRM
 read -rsp "New password for $EMAIL: " PASSWORD
 echo
 read -rsp "Confirm password: " PASSWORD_CONFIRM
@@ -75,10 +79,21 @@ if [[ ${#PASSWORD} -lt 8 ]]; then
   exit 1
 fi
 
+# bcrypt silently ignores everything past 72 bytes, and the app refuses such a
+# password (PasswordRules.kt). printf is built into the shell, so the password is
+# in no argument list.
+if [[ $(printf '%s' "$PASSWORD" | wc -c) -gt 72 ]]; then
+  echo "Password must be at most 72 bytes (shorter if it uses accented letters or emoji)." >&2
+  exit 1
+fi
+
 # Generate a BCrypt hash (cost 10, matching Spring's BCryptPasswordEncoder default)
 # htpasswd writes $2y$ prefix; Spring verifies it fine but normalize to $2a$ for
 # consistency with hashes the app generates itself.
-HASH=$(docker run --rm httpd:alpine htpasswd -bnBC 10 "" "$PASSWORD" \
+# -i reads the password from standard input: arguments can be read by other
+# programs on the server.
+HASH=$(printf '%s' "$PASSWORD" \
+  | docker run --rm -i httpd:alpine htpasswd -niBC 10 "" \
   | tr -d ':\n' \
   | sed 's/^\$2y/\$2a/')
 
