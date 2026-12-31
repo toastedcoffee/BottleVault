@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
+import dev.detekt.gradle.plugin.getSupportedKotlinVersion
+import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
+
 plugins {
     id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
     kotlin("jvm") version "2.4.21"
     kotlin("plugin.spring") version "2.4.21"
     kotlin("plugin.jpa") version "2.4.21"
+    // Static analysis. An alpha is acceptable because it never ships: the 1.23
+    // line is built for a much older Kotlin. Keep it matched to the Kotlin above.
+    id("dev.detekt") version "2.0.0-alpha.7"
+    // Coverage of the test suite (also never ships)
+    id("org.jetbrains.kotlinx.kover") version "0.9.11"
 }
 
 group = "com.bottlevault"
@@ -81,6 +89,45 @@ dependencies {
 
     // H2 for local dev without PostgreSQL (application-dev profile only)
     runtimeOnly("com.h2database:h2")
+}
+
+detekt {
+    // The default rules, adjusted by detekt.yml. The baselines hold the findings
+    // that existed when detekt was added, so only new ones fail the build.
+    buildUponDefaultConfig = true
+    config.setFrom("config/detekt/detekt.yml")
+    // detektMain reads baseline-main.xml and detektTest baseline-test.xml.
+    baseline = file("config/detekt/baseline.xml")
+}
+
+// `detekt`, which `check` also runs, means the two analyses with type information:
+// without it many of the default rules are silently skipped.
+tasks.named("detekt") {
+    dependsOn("detektMain", "detektTest")
+    enabled = false
+}
+
+// Spring's dependency management would force this project's Kotlin version onto
+// detekt's own classpath, and detekt refuses to run on a Kotlin it was not built with.
+configurations.matching { it.name == "detekt" }.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin") {
+            useVersion(getSupportedKotlinVersion())
+        }
+    }
+}
+
+// Floors, two points under what the full suite measured when they were set. Raise
+// them as coverage grows; don't lower them to get a change through.
+kover {
+    reports {
+        verify {
+            rule {
+                minBound(90, CoverageUnit.LINE)
+                minBound(74, CoverageUnit.BRANCH)
+            }
+        }
+    }
 }
 
 kotlin {

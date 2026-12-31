@@ -14,10 +14,12 @@ structure (`frontend/`, `backend/`) before implementing anything.
 # Backend (cd backend) — dev profile: port 8085, in-memory H2, no containers
 ./gradlew bootRun --args='--spring.profiles.active=dev'
 ./gradlew test --rerun-tasks        # see "Testing before shipping" for why --rerun-tasks
+./gradlew test koverHtmlReport koverXmlReport koverVerify   # CI: tests and the coverage floors (full suite, needs Docker)
+./gradlew detekt                    # CI: static analysis; only findings not in config/detekt/baseline-*.xml fail
 
 # Frontend (cd frontend; Node 26) — Vite dev server proxies /api to localhost:$API_PORT (default 8085)
 npm run dev
-npm run type-check && npm run lint && npm run test && npm run build   # = the CI frontend steps
+npm run type-check && npm run lint && npm run test:coverage && npm run build   # = the CI frontend steps
 
 # Real Postgres instead of H2: start the DB, then run bootRun WITHOUT the dev
 # profile, with DATABASE_URL, DATABASE_USERNAME, DATABASE_PASSWORD and

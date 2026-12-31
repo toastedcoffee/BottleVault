@@ -1,0 +1,11 @@
+# Changes to detekt's default rules. Findings that already existed are in the
+# baseline files beside this one. Change a rule here only when it is wrong for
+# this codebase, not to get one finding through.
+style:
+  WildcardImport:
+    # The entities and controllers import the last two packages whole. The first
+    # is detekt's own default, which this list replaces.
+    excludeImports:
+      - 'java.util.*'
+      - 'jakarta.persistence.*'
+      - 'org.springframework.web.bind.annotation.*'
