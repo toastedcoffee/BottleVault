@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { BottleResponse } from '../../types/bottle';
 import StatusDropdown from './StatusDropdown';
 import BottleImage from './BottleImage';
@@ -16,10 +16,13 @@ export default function BottleCard({ bottle, onDelete }: BottleCardProps) {
   const { product } = bottle;
 
   return (
-    <div
-      className="bg-surface rounded-lg border border-border hover:border-primary/40 hover:bg-surface-2 transition-colors cursor-pointer"
-      onClick={() => navigate(`/inventory/${bottle.id}`)}
-    >
+    // The name's link is stretched over the whole card (its ::after), so a click
+    // anywhere opens the bottle. The other controls are `relative`, which paints
+    // them above it. Give them no z-index: an open status menu hangs over the next
+    // card and has to stay above that card's controls.
+    // The app's focus outline (globals.css) goes around the card: on the link
+    // itself the truncated title would clip it, and only `!` beats that rule.
+    <div className="relative bg-surface rounded-lg border border-border hover:border-primary/40 hover:bg-surface-2 transition-colors">
       <BottleImage
         bottleId={bottle.id}
         hasImage={!!bottle.imagePath}
@@ -33,7 +36,12 @@ export default function BottleCard({ bottle, onDelete }: BottleCardProps) {
               {product.brand.displayName}
             </p>
             <h3 className="text-sm font-semibold text-text-hi mt-0.5 truncate">
-              {product.displayName}
+              <Link
+                to={`/inventory/${bottle.id}`}
+                className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none! focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-primary-bright"
+              >
+                {product.displayName}
+              </Link>
             </h3>
           </div>
           <StatusDropdown bottleId={bottle.id} currentStatus={bottle.status} />
@@ -75,20 +83,14 @@ export default function BottleCard({ bottle, onDelete }: BottleCardProps) {
 
       <div className="border-t border-border px-4 py-1 flex justify-between items-center">
         <button
-          onClick={(e) => {
-            e.stopPropagation();
-            void navigate(`/inventory/${bottle.id}/edit`);
-          }}
-          className="text-xs text-text-mid hover:text-text-hi font-medium min-h-[44px] px-2 flex items-center"
+          onClick={() => void navigate(`/inventory/${bottle.id}/edit`)}
+          className="relative text-xs text-text-mid hover:text-text-hi font-medium min-h-[44px] px-2 flex items-center"
         >
           Edit
         </button>
         <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(bottle.id);
-          }}
-          className="text-xs text-primary-bright hover:text-primary font-medium min-h-[44px] px-2 flex items-center"
+          onClick={() => onDelete(bottle.id)}
+          className="relative text-xs text-primary-bright hover:text-primary font-medium min-h-[44px] px-2 flex items-center"
         >
           Delete
         </button>
