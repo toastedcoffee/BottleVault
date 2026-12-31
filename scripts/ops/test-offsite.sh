@@ -207,8 +207,12 @@ part_restore() {
   same "--check passes with an add-only key" 0 "$STATUS"
   says "it says what was refused" "listing, reading and deleting were refused"
   backup "$(with "$WORK/backup.conf" S3_ACCESS_KEY_ID=test-strong S3_SECRET_ACCESS_KEY=test-strong-secret)" --check
-  same "--check fails with a key that can delete" 1 "$STATUS"
-  says "it says it can delete" "can also delete"
+  same "--check passes with a key that can hide, as every one at Backblaze B2" 0 "$STATUS"
+  says "it says what to look at" "a delete by name was accepted"
+  refuse "it does not say that deleting was refused" grep -q 'deleting were refused' <<<"$OUT"
+  hidden=$(sed -n 's/.* must show \([^ ]*\) as REMOVED OR EXPIRED.*/\1/p' <<<"$OUT")
+  restore "$WORK/restore.conf" list
+  says "the restore side shows that the bucket kept it" "${hidden:-none} .*REMOVED OR EXPIRED"
   backup "$(with "$WORK/backup.conf" S3_ACCESS_KEY_ID=test-root S3_SECRET_ACCESS_KEY=test-root-secret)" --check
   same "--check fails with a key that can list" 1 "$STATUS"
   says "it says it can list" "can also list"
@@ -467,6 +471,14 @@ part_attack() {
   restore "$WORK/restore.conf" fetch "$SET" "$WORK/as-of" --key "$TOP/key" --as-of "$MOMENT"
   same "--as-of restores what was there before" 0 "$STATUS"
   check "to the byte" diff -r "$WORK/good" "$WORK/as-of"
+  for object in manifest.age db.age photos-0001.age; do
+    same "a key that can hide hides $object" 204 "$(s3 test-strong DELETE "/$BUCKET/$SET/$object")"
+  done
+  restore "$WORK/restore.conf" fetch "$SET" "$WORK/hidden" --key "$TOP/key"
+  same "the set is no longer complete" 1 "$STATUS"
+  restore "$WORK/restore.conf" fetch latest "$WORK/unhidden" --key "$TOP/key" --as-of "$MOMENT"
+  same "--as-of restores it all the same" 0 "$STATUS"
+  check "to the byte again" diff -r "$WORK/good" "$WORK/unhidden"
 }
 
 part_key() {

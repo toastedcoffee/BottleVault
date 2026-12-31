@@ -10,8 +10,8 @@
 #
 # For a daily cron job, run as root. Prints nothing on success, so the cron email
 # only arrives when something is wrong. --verbose says what it does. --check
-# sends one tiny object instead of a backup, and proves that the storage key
-# cannot list, read or delete it.
+# sends one tiny object instead of a backup, proves that the storage key cannot
+# list or read it, and says whether the key can put a delete marker over it.
 #
 # Needs offsite-lib.sh and the age binary (AGE_BIN) beside it, and Docker.
 #
@@ -145,11 +145,18 @@ if [ "$MODE" = --check ]; then
   fi
   grep -qE 'StatusCode: (401|403)|AccessDenied' "$ERRORS" \
     || fail "could not tell whether this key can read: $(explain "$ERRORS")"
-  # Deletes the object this run has just made, if the key allows it.
+  # Deletes the object this run has just made, if the key allows it. That is not
+  # always wrong: at Backblaze B2 every key that can write may also delete by name,
+  # which only hides the object. Whether it was hidden or destroyed depends on the
+  # bucket, and this key cannot look. The restore side can.
   s3 -i -- delete --files-from-raw - --no-traverse --s3-no-head-object --retries 1 --low-level-retries 1 \
     "r:$S3_BUCKET" <<<"$SET/start.age" >/dev/null 2>"$ERRORS"
   if [ $? = 0 ]; then
-    fail "the storage works, but this key can also delete or hide what it stored. Use a key that can only add"
+    say "storage: an upload worked; listing and reading were refused, as they should be"
+    say "LOOK: a delete by name was accepted. At Backblaze B2 that is normal, and harmless while the bucket keeps versions."
+    say "  1. Prove that it does: on your own computer, 'offsite-restore.sh <settings-file> list' must show $SET as REMOVED OR EXPIRED."
+    say "  2. Make sure at the provider that this key cannot delete versions (no deleteFiles, no s3:DeleteObjectVersion)."
+    exit 0
   fi
   grep -qE 'DeleteObject.*(StatusCode: (401|403)|AccessDenied)' "$ERRORS" \
     || fail "could not tell whether this key can delete: $(explain "$ERRORS")"
