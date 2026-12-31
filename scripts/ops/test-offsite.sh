@@ -340,6 +340,13 @@ E1
   wait "$locker"
   backup "$(with "$WORK/backup.conf" DB_CONTAINER="$P-none")"
   no_new_set "no database container"
+  # A database container that has been taken over must not get a command run here.
+  echo "case \"\$*\" in *pg_database_size*) echo 'BASH_VERSINFO[\$(touch $WORK/executed)]'; exit 0 ;; esac" > "$SHIM/hook"
+  PATH="$SHIM:$PATH" backup "$WORK/backup.conf"
+  no_new_set "a database that answers with a command"
+  says "a database that answers with a command: it says so" "gave no size"
+  refuse "a database that answers with a command: it is not run" test -e "$WORK/executed"
+  no_hook
   docker exec "$P-db" createdb -U bottlevault -T "$DB" empty_one && DB=empty_one sql <<<"DELETE FROM users"
   backup "$(with "$WORK/backup.conf" DB_NAME=empty_one)"
   no_new_set "a database without users"

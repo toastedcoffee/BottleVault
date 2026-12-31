@@ -239,6 +239,8 @@ photos=$(live_photos) || fail "cannot read the database, there is no complete ne
 # Room for one volume and the dump, which is compressed and so smaller than the database.
 db_kb=$(db_exec "$DB_CONTAINER" psql -X -U "$DB_USER" -d "$DB_NAME" -qtA -c "select pg_database_size(current_database()) / 1024" 2>"$ERRORS") \
   || fail "cannot read the database, there is no complete new set: $(explain "$ERRORS")"
+# Bash runs commands that it finds in a "number", and this one comes out of a container.
+[[ "$db_kb" =~ ^[0-9]{1,15}$ ]] || fail "the database gave no size, there is no complete new set"
 photos_kb=$(du -sk "$UPLOADS_DIR" 2>/dev/null | cut -f1)
 [ "${photos_kb:-0}" -lt $((VOLUME_MB * 1024)) ] || photos_kb=$((VOLUME_MB * 1024))
 free_kb=$(df -Pk "$SPOOL_DIR" | awk 'NR == 2 { print $4 }')
