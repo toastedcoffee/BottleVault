@@ -109,10 +109,11 @@ s3() {
 }
 
 # explain FILE — the end of a command's error output on one line, without the
-# storage key and without the parts that only a provider's support can read.
+# storage key and without the parts that only a provider's support can read. Nor
+# with what tar says when the program it writes to has failed: that hides why.
 explain() {
   local text
-  text=$(grep -v '^[[:space:]]*$' "$1" 2>/dev/null | tail -n 2 | cut -c1-600 | tr '\n' ' ' \
+  text=$(grep -vE '^[[:space:]]*$|^tar: (-: (Wrote only|Cannot write)|Error is not recoverable|Exiting with failure)' "$1" 2>/dev/null | tail -n 2 | cut -c1-600 | tr '\n' ' ' \
     | sed -E 's/RequestID: [^,]*, //g; s/HostID: [^,]*, //g; s#[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9:]{8} ##g; s/ +$//')
   [ -z "${S3_SECRET_ACCESS_KEY:-}" ] || text="${text//"$S3_SECRET_ACCESS_KEY"/[hidden]}"
   [ -z "${S3_ACCESS_KEY_ID:-}" ] || text="${text//"$S3_ACCESS_KEY_ID"/[hidden]}"
