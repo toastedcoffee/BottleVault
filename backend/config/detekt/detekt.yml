@@ -3,7 +3,9 @@
 # this codebase, not to get one finding through.
 style:
   WildcardImport:
-    # The entities and controllers import these two packages whole.
+    # The entities and controllers import the last two packages whole. The first
+    # is detekt's own default, which this list replaces.
     excludeImports:
+      - 'java.util.*'
       - 'jakarta.persistence.*'
       - 'org.springframework.web.bind.annotation.*'
