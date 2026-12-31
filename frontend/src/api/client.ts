@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2025-2026 toastedcoffee
-import axios, { type AxiosError, type AxiosResponse } from 'axios';
+import axios, { type AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { markAvailable, markUnavailable } from '../lib/serviceState';
 
 const apiClient = axios.create({
@@ -24,7 +24,10 @@ let refreshPromise: Promise<string> | null = null;
 
 async function refreshAccessToken(refreshToken: string): Promise<string> {
   // Plain axios, not apiClient: avoids re-entering these interceptors.
-  const { data } = await axios.post('/api/auth/refresh', { refreshToken });
+  const { data } = await axios.post<{ accessToken: string; refreshToken: string }>(
+    '/api/auth/refresh',
+    { refreshToken }
+  );
   sessionStorage.setItem('accessToken', data.accessToken);
   sessionStorage.setItem('refreshToken', data.refreshToken);
   return data.accessToken;
@@ -111,8 +114,9 @@ apiClient.interceptors.response.use(
     markAvailable();
     return response;
   },
-  async (error) => {
-    const originalRequest = error.config;
+  async (error: AxiosError) => {
+    // Set on every error that carries a response, which is the only case it is read.
+    const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
     if (isUnavailable(error)) {
       markUnavailable(retryAfterSeconds(error));
@@ -162,7 +166,8 @@ export function describeApiError(err: unknown, fallback = 'Something went wrong.
   if (!axios.isAxiosError(err) || !err.response) {
     return err instanceof Error && err.message ? err.message : fallback;
   }
-  const { status, data, headers } = err.response;
+  const { status, headers } = err.response;
+  const data: unknown = err.response.data;
   const serverMessage =
     typeof data === 'object' && data !== null && typeof (data as { message?: unknown }).message === 'string'
       ? (data as { message: string }).message

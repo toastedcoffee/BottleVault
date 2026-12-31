@@ -92,8 +92,9 @@ export default function SettingsPage() {
 
         <form onSubmit={handleProfileSubmit} className="space-y-4">
           <div>
-            <label className={labelClasses}>Email</label>
+            <label htmlFor="settings-email" className={labelClasses}>Email</label>
             <input
+              id="settings-email"
               type="email"
               value={user?.email || ''}
               disabled
@@ -102,8 +103,9 @@ export default function SettingsPage() {
           </div>
 
           <div>
-            <label className={labelClasses}>Display Name</label>
+            <label htmlFor="settings-display-name" className={labelClasses}>Display Name</label>
             <input
+              id="settings-display-name"
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
@@ -114,8 +116,9 @@ export default function SettingsPage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className={labelClasses}>Currency</label>
+              <label htmlFor="settings-currency" className={labelClasses}>Currency</label>
               <select
+                id="settings-currency"
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value)}
                 className={inputClasses}
@@ -130,8 +133,9 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className={labelClasses}>Measurement Unit</label>
+              <label htmlFor="settings-unit" className={labelClasses}>Measurement Unit</label>
               <select
+                id="settings-unit"
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
                 className={inputClasses}
@@ -170,8 +174,9 @@ export default function SettingsPage() {
 
         <form onSubmit={handlePasswordSubmit} className="space-y-4">
           <div>
-            <label className={labelClasses}>Current Password</label>
+            <label htmlFor="current-password" className={labelClasses}>Current Password</label>
             <input
+              id="current-password"
               type="password"
               required
               value={currentPassword}
@@ -181,8 +186,9 @@ export default function SettingsPage() {
           </div>
 
           <div>
-            <label className={labelClasses}>New Password</label>
+            <label htmlFor="new-password" className={labelClasses}>New Password</label>
             <input
+              id="new-password"
               type="password"
               required
               minLength={8}
@@ -194,8 +200,9 @@ export default function SettingsPage() {
           </div>
 
           <div>
-            <label className={labelClasses}>Confirm New Password</label>
+            <label htmlFor="confirm-new-password" className={labelClasses}>Confirm New Password</label>
             <input
+              id="confirm-new-password"
               type="password"
               required
               minLength={8}

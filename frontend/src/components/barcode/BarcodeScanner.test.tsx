@@ -4,16 +4,24 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import BarcodeScanner from './BarcodeScanner';
 
-const mockScanner = vi.hoisted(() => ({
-  startBehavior: 'resolve' as 'resolve' | 'reject' | 'hang',
+interface MockScanner {
+  startBehavior: 'resolve' | 'reject' | 'hang';
+  startError: unknown;
+  resolveStart: (() => void) | null;
+  stopCalls: number;
+  constructorConfigs: unknown[];
+}
+
+const mockScanner = vi.hoisted((): MockScanner => ({
+  startBehavior: 'resolve',
   // Error start() rejects with when startBehavior is 'reject'. Defaults to a
   // denied-permission DOMException; individual tests override it to exercise
   // the other classified failure modes.
-  startError: null as unknown,
-  resolveStart: null as (() => void) | null,
+  startError: null,
+  resolveStart: null,
   stopCalls: 0,
   // The config each Html5Qrcode was constructed with.
-  constructorConfigs: [] as unknown[],
+  constructorConfigs: [],
 }));
 
 // Mirrors the real html5-qrcode behavior that matters here: stop() throws
@@ -46,6 +54,7 @@ vi.mock('html5-qrcode', () => {
 
     start(): Promise<void> {
       if (mockScanner.startBehavior === 'reject') {
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the library rejects with strings too
         return Promise.reject(
           mockScanner.startError ??
             new DOMException('Permission denied', 'NotAllowedError')
@@ -75,6 +84,7 @@ vi.mock('html5-qrcode', () => {
         this.state !== Html5QrcodeScannerState.SCANNING &&
         this.state !== Html5QrcodeScannerState.PAUSED
       ) {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- the library throws a string here
         throw 'Cannot stop, scanner is not running or paused.';
       }
       mockScanner.stopCalls += 1;

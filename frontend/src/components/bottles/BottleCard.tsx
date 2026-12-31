@@ -77,7 +77,7 @@ export default function BottleCard({ bottle, onDelete }: BottleCardProps) {
         <button
           onClick={(e) => {
             e.stopPropagation();
-            navigate(`/inventory/${bottle.id}/edit`);
+            void navigate(`/inventory/${bottle.id}/edit`);
           }}
           className="text-xs text-text-mid hover:text-text-hi font-medium min-h-[44px] px-2 flex items-center"
         >

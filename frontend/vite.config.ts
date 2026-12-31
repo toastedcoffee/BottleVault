@@ -32,6 +32,14 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
+      // Floors, two points under what was measured when they were set. Raise
+      // them as coverage grows; don't lower them to get a change through.
+      thresholds: { lines: 68, branches: 71 },
+    },
   },
   server: {
     port: 5173,

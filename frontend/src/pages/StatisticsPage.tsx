@@ -148,7 +148,7 @@ export default function StatisticsPage() {
                   ))}
                 </Pie>
                 <Tooltip
-                  formatter={(value) => [`${value} bottles`, '']}
+                  formatter={(value) => [`${String(value)} bottles`, '']}
                   contentStyle={TOOLTIP_STYLE}
                   itemStyle={TOOLTIP_ITEM}
                   labelStyle={TOOLTIP_LABEL}
@@ -176,7 +176,7 @@ export default function StatisticsPage() {
                 <XAxis dataKey="name" tick={AXIS_TICK} stroke={GRID_STROKE} />
                 <YAxis allowDecimals={false} tick={AXIS_TICK} stroke={GRID_STROKE} />
                 <Tooltip
-                  formatter={(value) => [`${value} bottles`, '']}
+                  formatter={(value) => [`${String(value)} bottles`, '']}
                   cursor={{ fill: 'rgba(255,255,255,0.04)' }}
                   contentStyle={TOOLTIP_STYLE}
                   itemStyle={TOOLTIP_ITEM}

@@ -38,13 +38,11 @@ async function open(mode: 'login' | 'register', loaded: AuthConfig | null) {
   // Null: the settings request never answers.
   vi.mocked(authApi.config).mockReturnValue(new Promise(() => {}));
   if (loaded) queryClient.setQueryData(['auth-config'], loaded);
-  await act(async () => {
-    render(
-      <QueryClientProvider client={queryClient}>
-        <LoginPage initialMode={mode} />
-      </QueryClientProvider>,
-    );
-  });
+  await act(() => Promise.resolve(render(
+    <QueryClientProvider client={queryClient}>
+      <LoginPage initialMode={mode} />
+    </QueryClientProvider>,
+  )));
 }
 
 function fill() {
@@ -52,7 +50,7 @@ function fill() {
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
 }
 const submit = async (name: 'Create Account' | 'Sign In') => {
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+  await act(() => Promise.resolve(fireEvent.click(screen.getByRole('button', { name }))));
 };
 const box = () => screen.getByRole('checkbox', { name: BOX });
 const noBox = () => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();

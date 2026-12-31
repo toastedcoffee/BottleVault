@@ -113,7 +113,7 @@ describe('turnstile', () => {
   afterEach(() => { delete window.turnstile; });
 
   it('will not submit until the check has produced a token, then sends it', async () => {
-    await act(async () => { render(<LoginPage />); });
+    await act(() => Promise.resolve(render(<LoginPage />)));
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'user@example.com' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
@@ -126,7 +126,7 @@ describe('turnstile', () => {
   });
 
   it('asks for a fresh token after an attempt, since tokens are single-use', async () => {
-    await act(async () => { render(<LoginPage />); });
+    await act(() => Promise.resolve(render(<LoginPage />)));
     act(() => tokenCallback!('tok-1'));
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'user@example.com' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
@@ -136,7 +136,7 @@ describe('turnstile', () => {
 
   it('shows no widget when no site key is configured', async () => {
     withConfig({ turnstileSiteKey: null });
-    await act(async () => { render(<LoginPage />); });
+    await act(() => Promise.resolve(render(<LoginPage />)));
     expect(window.turnstile!.render).not.toHaveBeenCalled();
   });
 });

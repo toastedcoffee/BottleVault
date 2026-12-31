@@ -151,7 +151,7 @@ export default function BottleDetailPage() {
         message="Are you sure you want to remove this bottle from your collection?"
         onConfirm={() => {
           deleteMutation.mutate(id!, {
-            onSuccess: () => navigate('/inventory'),
+            onSuccess: () => { void navigate('/inventory'); },
           });
         }}
         onCancel={() => setShowDelete(false)}
