@@ -64,9 +64,10 @@ fi
 # otherwise put it in the environment of every program started below.
 set +a
 unset PASSWORD PASSWORD_CONFIRM
-read -rsp "New password for $EMAIL: " PASSWORD
+# IFS= keeps spaces and tabs at the start and end: the app keeps them too.
+IFS= read -rsp "New password for $EMAIL: " PASSWORD
 echo
-read -rsp "Confirm password: " PASSWORD_CONFIRM
+IFS= read -rsp "Confirm password: " PASSWORD_CONFIRM
 echo
 
 if [[ "$PASSWORD" != "$PASSWORD_CONFIRM" ]]; then
@@ -76,6 +77,13 @@ fi
 
 if [[ ${#PASSWORD} -lt 8 ]]; then
   echo "Password must be at least 8 characters." >&2
+  exit 1
+fi
+
+# The app refuses a blank password at sign-in, so one would lock the account out.
+# Blank is what it means there: nothing but spaces and control characters.
+if [[ -z $(printf '%s' "$PASSWORD" | LC_ALL=C tr -d '\001-\040') ]]; then
+  echo "Password can't be only spaces or tabs." >&2
   exit 1
 fi
 
